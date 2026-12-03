@@ -9,6 +9,7 @@ import type { AccountSummary, Webhook } from "../api/types.js";
 import { missingScopes } from "../core/api-errors.js";
 import type { CliError } from "../core/errors.js";
 import type { Services, Session } from "../core/services.js";
+import { sanitizeInline } from "../core/style.js";
 import { formatNumber, relativeTime } from "../core/time.js";
 import { padEnd, truncate, width, wrapText } from "../core/width.js";
 import { drawInput, editText, insertText, moveIndex, scrollTop, spread, type EditState } from "./text.js";
@@ -387,7 +388,7 @@ function headerRight(ui: Ui, room: number): string {
   const { theme, key, account } = ui;
   const parts: string[] = [];
   if (key.email) {
-    parts.push(key.email);
+    parts.push(sanitizeInline(key.email));
   }
   if (account) {
     parts.push(`${formatNumber(account.creditBalance)} credits`);

@@ -170,6 +170,26 @@ describe("licenses", () => {
     expect(detail).toMatch(/Label\s+press copy/);
   });
 
+  it("loads a long list a page at a time, as the selection nears the end", async () => {
+    const t = await tui();
+    const app = t.server.addApp("Launcher");
+    for (let i = 0; i < 230; i++) {
+      t.server.addLicense(app.appId, {});
+    }
+    t.start();
+    await t.waitFor("Launcher");
+    await t.press(KEY.enter);
+    await t.waitFor("100 loaded, more below");
+    expect(t.server.calls("GET", "/v1/licenses")).toHaveLength(1);
+
+    await t.press("G");
+    await t.waitFor("200 loaded, more below");
+    await t.press("G");
+    await t.waitFor((frame) => frame.includes("230 loaded") && !frame.includes("more below"));
+    expect(t.server.calls("GET", "/v1/licenses")).toHaveLength(3);
+    expectFits(t);
+  });
+
   it("asks before revoking, and does nothing on no", async () => {
     const t = await tui();
     const app = t.server.addApp("Launcher");
@@ -191,6 +211,39 @@ describe("licenses", () => {
     await t.waitFor(`${license.licenseKey}  revoked`);
     expect(t.server.calls("PUT", /^\/v1\/licenses\//)).toHaveLength(1);
     expect(t.server.licenses.get(license.licenseKey)?.status).toBe("revoked");
+  });
+
+  it("extends and deletes a license from its own screen", async () => {
+    const t = await tui();
+    const app = t.server.addApp("Launcher");
+    const license = t.server.addLicense(app.appId, { expiresAt: "2027-03-01T00:00:00.000Z" });
+    t.start();
+    await t.waitFor("Launcher");
+    await t.press(KEY.enter);
+    await t.waitFor("1 loaded");
+    await t.press(KEY.enter);
+    await t.waitFor(/Expires\s+2027-03-01/);
+
+    await t.press("e");
+    await t.waitFor(`Extend ${license.licenseKey}`);
+    await t.type("soon");
+    await t.press(KEY.enter);
+    // Not a date and not days: the question stays, with the reason.
+    await t.waitFor('"soon" is not a date.');
+    expect(t.server.calls("PUT", /^\/v1\/licenses\//)).toHaveLength(0);
+    await t.press(...Array.from({ length: 4 }, () => KEY.backspace));
+    await t.type("30d");
+    await t.press(KEY.enter);
+    await t.waitFor(/Expires\s+2027-03-31/);
+    expect(t.server.licenses.get(license.licenseKey)?.expiresAt).toBe("2027-03-31T00:00:00.000Z");
+
+    await t.press("d");
+    await t.waitFor(`Delete ${license.licenseKey}?`);
+    await t.press("y");
+    // Back on the list, which no longer has it.
+    await t.waitFor((frame) => frame.includes("Launcher › Licenses") && !frame.includes(`› ${license.licenseKey}`) && frame.includes("Deleted"));
+    expect(t.server.licenses.has(license.licenseKey)).toBe(false);
+    await t.waitFor((frame) => !frame.includes(`${license.licenseKey}  active`));
   });
 
   it("filters the list as you type", async () => {
@@ -312,6 +365,56 @@ describe("live log", () => {
     }
     const back = await t.waitFor("BACK-BACK-BACK-BACK");
     expect(back).not.toContain("connection lost");
+  });
+});
+
+describe("webhooks", () => {
+  it("creates one, shows its secret once, and tests it", async () => {
+    const t = await tui();
+    t.server.addApp("Launcher");
+    t.start();
+    await t.waitFor("Launcher");
+    await t.press("w");
+    await t.waitFor("This app has no webhooks.");
+
+    await t.press("n");
+    await t.waitFor("New webhook");
+    await t.type("http://example.com/hook");
+    await t.press(KEY.enter);
+    await t.waitFor("The URL must start with https://.");
+    await t.press(KEY.home, KEY.right, KEY.right, KEY.right, KEY.right);
+    await t.type("s");
+    await t.press(KEY.enter);
+    await t.waitFor("Which events?");
+    await t.press(KEY.enter);
+    const created = await t.waitFor("Webhook created");
+    const secret = /Signing secret\s+(\S+)/.exec(created)?.[1] ?? "";
+    expect(secret.length).toBeGreaterThan(20);
+    expect(created).toContain("shown this once");
+
+    await t.press("x");
+    const list = await t.waitFor(/❯ https:\/\/example\.com\/hook/);
+    expect(list).not.toContain(secret);
+    expect(t.server.calls("POST", /\/webhooks$/)).toHaveLength(1);
+
+    await t.press("t");
+    await t.waitFor(/The endpoint (answered|did not answer)/);
+    expect(t.server.calls("POST", /\/webhooks\/[^/]+\/test$/)).toHaveLength(1);
+    expectFits(t);
+  });
+
+  it("opens a webhook's deliveries", async () => {
+    const t = await tui();
+    const app = t.server.addApp("Launcher");
+    t.server.addWebhook(app.appId);
+    t.start();
+    await t.waitFor("Launcher");
+    await t.press("w");
+    await t.waitFor(/❯ https:\/\/example\.com\/hooks\/authforge/);
+    await t.press(KEY.enter);
+    await t.waitFor("Nothing was sent to this webhook in the last 14 days.");
+    await t.press(KEY.esc);
+    await t.waitFor("1 webhook");
   });
 });
 

@@ -78,7 +78,9 @@ export const KEY = {
   tab: "\t",
   ctrlC: "\u0003",
   pageDown: "\u001b[6~",
-  pageUp: "\u001b[5~"
+  pageUp: "\u001b[5~",
+  home: "\u001b[H",
+  end: "\u001b[F"
 };
 
 export interface TuiOptions {
