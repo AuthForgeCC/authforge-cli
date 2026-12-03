@@ -636,7 +636,7 @@ export const COMMANDS: readonly Command[] = [
     ],
     flags: {
       data: { type: "string", short: "d", value: "json", summary: "JSON body; @file reads it from a file, @- from stdin" },
-      query: { type: "string", value: "name=value", multiple: true, summary: "A query parameter; repeat for more" },
+      query: { type: "string", value: "name=value", multiple: true, summary: "A query parameter" },
       "idempotency-key": { type: "string", value: "key", summary: "Sent as the Idempotency-Key header" }
     },
     examples: [["authforge api GET /v1/apps"], ["authforge api GET /v1/licenses --query appId=7c1d0a52-... --query limit=5"]],

@@ -13,7 +13,9 @@ function flagLabel(name: string, def: FlagDef): string {
 }
 
 function flagSummary(def: FlagDef): string {
-  const parts = [def.summary];
+  // A sentence follows the summary below, so the summary ends as one.
+  const followed = def.choices !== undefined || def.multiple === true;
+  const parts = [followed && !/[.!?]$/.test(def.summary) ? `${def.summary}.` : def.summary];
   if (def.choices) {
     parts.push(`One of: ${def.choices.join(", ")}.`);
   }
