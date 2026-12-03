@@ -67,6 +67,13 @@ export class Services {
   readonly now: () => Date;
   readonly hostname: () => string;
   readonly openBrowser: (url: string) => Promise<boolean>;
+  /**
+   * Where the HTTP layer says what it is doing (a wait for a rate limit). The
+   * interactive mode points this at its status line.
+   */
+  notify: (text: string) => void;
+  /** Where `--debug` request lines go. */
+  debugLog: (text: string) => void;
 
   private readonly options: ServicesOptions;
   private sessionPromise: Promise<Session | null> | null = null;
@@ -91,6 +98,8 @@ export class Services {
     this.now = options.now ?? (() => new Date());
     this.hostname = options.hostname ?? osHostname;
     this.openBrowser = options.openBrowser ?? (async () => false);
+    this.notify = (text) => this.io.note(this.io.err.dim(text));
+    this.debugLog = (text) => this.io.error(this.io.err.dim(text));
   }
 
   get userAgent(): string {
@@ -109,17 +118,13 @@ export class Services {
       ...(this.options.wait ? { maxRetryAfterMs: WAIT_FLAG_MAX_MS } : {}),
       onRetry: (info) => {
         if (info.reason === "rate_limited" && info.waitMs >= 2_000) {
-          io.note(io.err.dim(`Rate limited; waiting ${Math.round(info.waitMs / 1_000)} s before trying again.`));
+          this.notify(`Rate limited; waiting ${Math.round(info.waitMs / 1_000)} s before trying again.`);
         }
       },
       ...(this.options.debug
         ? {
             onRequest: (log: RequestLog) =>
-              io.error(
-                io.err.dim(
-                  `${io.err.sym.arrow} ${log.method} ${log.path} ${log.status ?? "no answer"} ${log.ms} ms`
-                )
-              )
+              this.debugLog(`${io.err.sym.arrow} ${log.method} ${log.path} ${log.status ?? "no answer"} ${log.ms} ms`)
           }
         : {})
     });
