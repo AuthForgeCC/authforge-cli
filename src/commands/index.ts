@@ -1,0 +1,670 @@
+// Every command, described once. This table drives parsing, `--help`, shell
+// completion and the scope checks; the code that runs a command is loaded only
+// when that command is used.
+
+import { Registry, type FlagDef, type GroupDef } from "../core/args.js";
+import { APP_FLAG, type Command, type Handler } from "../core/command.js";
+
+const account = (name: keyof typeof import("./account.js")) => async (): Promise<Handler> =>
+  (await import("./account.js"))[name] as Handler;
+const apps = (name: keyof typeof import("./apps.js")) => async (): Promise<Handler> =>
+  (await import("./apps.js"))[name] as Handler;
+const licenses = (name: keyof typeof import("./licenses.js")) => async (): Promise<Handler> =>
+  (await import("./licenses.js"))[name] as Handler;
+const offline = (name: keyof typeof import("./offline.js")) => async (): Promise<Handler> =>
+  (await import("./offline.js"))[name] as Handler;
+const logs = (name: keyof typeof import("./logs.js")) => async (): Promise<Handler> =>
+  (await import("./logs.js"))[name] as Handler;
+const webhooks = (name: keyof typeof import("./webhooks.js")) => async (): Promise<Handler> =>
+  (await import("./webhooks.js"))[name] as Handler;
+const security = (name: keyof typeof import("./security.js")) => async (): Promise<Handler> =>
+  (await import("./security.js"))[name] as Handler;
+const misc = (name: keyof typeof import("./misc.js")) => async (): Promise<Handler> =>
+  (await import("./misc.js"))[name] as Handler;
+
+const APP_ARG = { name: "app", summary: "App ID, name, or the start of either", optional: true } as const;
+const KEY_ARG = { name: "license-key", summary: "The license key" } as const;
+const KEYS_ARG = { name: "license-key", summary: "One or more license keys", variadic: true } as const;
+const WEBHOOK_ARG = { name: "webhook", summary: "Webhook ID, or the start of it" } as const;
+
+const STRING_FLAG: Readonly<Record<string, FlagDef>> = {
+  string: { type: "boolean", summary: "Store every value as text, even if it looks like a number or true/false" }
+};
+
+export const WEBHOOK_EVENTS = [
+  "license.validated",
+  "license.revoked",
+  "license.activated",
+  "license.expired",
+  "license.hwid_bound",
+  "license.hwid_reset",
+  "license.created",
+  "license.deleted",
+  "license.offline_file_minted"
+] as const;
+
+const SECURITY_ARGS = [
+  { name: "type", summary: "What the value is: hwid or ip" },
+  { name: "value", summary: "The device ID or IP address" }
+] as const;
+
+export const GROUPS: readonly GroupDef[] = [
+  { path: ["apps"], summary: "Create, inspect, pause and delete apps", aliases: ["app"] },
+  { path: ["apps", "vars"], summary: "Read and change an app's variables" },
+  { path: ["licenses"], summary: "Create, find and change licenses", aliases: ["license"] },
+  { path: ["licenses", "vars"], summary: "Read and change one license's variables" },
+  {
+    path: ["licenses", "offline"],
+    summary: "Offline license files and the machines that hold one",
+    description:
+      "An offline file lets a machine without internet access validate a license. Minting one costs 1 credit. A file keeps working until its own expiry, even if the license is revoked later."
+  },
+  { path: ["logs"], summary: "Follow and search the authentication log", aliases: ["log"] },
+  { path: ["webhooks"], summary: "Manage webhooks and their deliveries", aliases: ["webhook"] },
+  {
+    path: ["security"],
+    summary: "Block or allow device IDs and IP addresses for an app",
+    description:
+      "Each app has a block list and an allow list for device IDs (HWIDs) and for IP addresses. A blocked device or address is refused. When an allow list has entries, only those are let through."
+  }
+];
+
+export const COMMANDS: readonly Command[] = [
+  // --- account ---------------------------------------------------------------
+  {
+    path: ["login"],
+    summary: "Sign in by pairing this device with your AuthForge account",
+    description:
+      "Shows a short code and opens the pairing page in your browser. There you see what the key will be allowed to do, can untick anything, choose how long the key lives (7, 30 or 90 days) and approve. The key is then stored in the operating system's credential store, or in a private file where there is none.\n\nSigning in again replaces the stored key and revokes the old one.",
+    flags: {
+      scopes: {
+        type: "string",
+        value: "list",
+        summary:
+          "What to ask for: a comma-separated list, `all`, `read`, or changes to what you have now such as +admin:apps"
+      },
+      name: { type: "string", value: "name", summary: "How this device is named on the pairing page (default: the hostname)" },
+      browser: { type: "boolean", negated: true, summary: "Do not open the browser; just print the link" }
+    },
+    examples: [
+      ["authforge login"],
+      ["authforge login --scopes all", "Everything the CLI can do, including pausing and deleting apps and webhooks"],
+      ["authforge login --scopes read", "A key that can only look"],
+      ["authforge login --scopes +admin:apps,+write:webhooks", "What you have now, plus two scopes"]
+    ],
+    load: account("login")
+  },
+  {
+    path: ["logout"],
+    summary: "Revoke the stored key and remove it from this machine",
+    load: account("logout")
+  },
+  {
+    path: ["whoami"],
+    summary: "Show the key in use: scopes, expiry, where it is stored, and the account",
+    description: "The whole key is never shown, only its first characters.",
+    load: account("whoami")
+  },
+  {
+    path: ["status"],
+    summary: "Credit balance and every app's last 24 hours at a glance",
+    description: "Shows what the key may see: the balance needs read:account, the apps need read:apps, the problem counts need read:logs.",
+    load: account("status")
+  },
+  {
+    path: ["use"],
+    summary: "Set the app that commands work on when --app is not given",
+    args: [APP_ARG],
+    flags: { clear: { type: "boolean", summary: "Forget the default app" } },
+    scopes: ["read:apps"],
+    examples: [['authforge use "My Game"'], ["authforge use", "Show the current default"], ["authforge use --clear"]],
+    load: account("use")
+  },
+
+  // --- apps ------------------------------------------------------------------
+  {
+    path: ["apps", "list"],
+    aliases: ["ls"],
+    summary: "List your apps",
+    scopes: ["read:apps"],
+    load: apps("list")
+  },
+  {
+    path: ["apps", "show"],
+    aliases: ["get"],
+    summary: "Show one app's settings",
+    args: [APP_ARG],
+    flags: APP_FLAG,
+    scopes: ["read:apps"],
+    load: apps("show")
+  },
+  {
+    path: ["apps", "create"],
+    aliases: ["new"],
+    summary: "Create an app",
+    description:
+      "Prints the app's ID, its public signing key and its secret. The secret is shown this once and cannot be read again; rotating it is done in the dashboard. At most 20 apps an hour can be created through the API.",
+    args: [{ name: "name", summary: "The app's name, up to 256 bytes" }],
+    flags: { use: { type: "boolean", summary: "Make the new app the default for later commands" } },
+    scopes: ["write:apps"],
+    examples: [['authforge apps create "My Game" --use']],
+    load: apps("create")
+  },
+  {
+    path: ["apps", "delete"],
+    aliases: ["rm"],
+    summary: "Delete an app",
+    description:
+      "Validations for the app fail at once and it disappears from every list, for every customer. Asks you to type the app's name unless --yes is given.",
+    args: [APP_ARG],
+    flags: APP_FLAG,
+    scopes: ["write:apps", "admin:apps"],
+    load: apps("remove")
+  },
+  {
+    path: ["apps", "pause"],
+    summary: "Pause an app: every validation is refused until it is resumed",
+    args: [APP_ARG],
+    flags: { ...APP_FLAG, reason: { type: "string", value: "text", summary: "Why, up to 500 characters (kept with the app)" } },
+    scopes: ["admin:apps"],
+    load: apps("pause")
+  },
+  {
+    path: ["apps", "unpause"],
+    aliases: ["resume"],
+    summary: "Resume a paused app",
+    args: [APP_ARG],
+    flags: APP_FLAG,
+    scopes: ["admin:apps"],
+    load: apps("unpause")
+  },
+  {
+    path: ["apps", "set"],
+    summary: "Change an app's credit caps and self-serve offline activation",
+    args: [APP_ARG],
+    flags: {
+      ...APP_FLAG,
+      "max-credits-hour": { type: "string", value: "n|none", summary: "Most credits the app may spend in an hour; `none` removes the cap" },
+      "max-credits-day": { type: "string", value: "n|none", summary: "Most credits the app may spend in a day; `none` removes the cap" },
+      "offline-self-serve": { type: "string", value: "on|off", choices: ["on", "off"], summary: "Let customers activate offline by themselves" }
+    },
+    scopes: ["write:apps"],
+    examples: [["authforge apps set --max-credits-day 10000"], ["authforge apps set --max-credits-hour none"]],
+    load: apps("set")
+  },
+  {
+    path: ["apps", "stats"],
+    summary: "Authentications, failures and devices over the last 24 hours or 7 days",
+    args: [APP_ARG],
+    flags: { ...APP_FLAG, period: { type: "string", value: "period", choices: ["24h", "7d"], default: "24h", summary: "The window to total." } },
+    scopes: ["read:apps"],
+    load: apps("stats")
+  },
+  {
+    path: ["apps", "problems"],
+    summary: "Recent failed authentications, grouped by license and reason",
+    args: [APP_ARG],
+    flags: { ...APP_FLAG, since: { type: "string", value: "when", default: "24h", summary: "How far back: a duration (1h, 7d) or a date" } },
+    scopes: ["read:logs"],
+    load: apps("problems")
+  },
+  {
+    path: ["apps", "vars", "get"],
+    aliases: ["list", "ls"],
+    summary: "Show an app's variables",
+    flags: APP_FLAG,
+    scopes: ["read:apps"],
+    load: apps("varsGet")
+  },
+  {
+    path: ["apps", "vars", "set"],
+    summary: "Set app variables, keeping the others",
+    description:
+      "Values that read as a number or as true/false are stored as such; everything else is text. An app can hold 50 variables, 4,096 bytes together.",
+    args: [{ name: "name=value", summary: "One or more assignments", variadic: true }],
+    flags: { ...APP_FLAG, ...STRING_FLAG, replace: { type: "boolean", summary: "Replace the whole set instead of adding to it" } },
+    scopes: ["read:apps", "write:apps"],
+    examples: [["authforge apps vars set min_version=2.4 maintenance=false"]],
+    load: apps("varsSet")
+  },
+  {
+    path: ["apps", "vars", "unset"],
+    aliases: ["rm"],
+    summary: "Remove app variables",
+    args: [{ name: "name", summary: "One or more variable names", variadic: true }],
+    flags: APP_FLAG,
+    scopes: ["read:apps", "write:apps"],
+    load: apps("varsUnset")
+  },
+
+  // --- licenses ----------------------------------------------------------------
+  {
+    path: ["licenses", "list"],
+    aliases: ["ls"],
+    summary: "List an app's licenses",
+    description:
+      "Prints one page. The order is the API's own and is not by date. When there are more, the last line says how to get the next page; --all fetches every page.",
+    flags: {
+      ...APP_FLAG,
+      status: { type: "string", value: "status", choices: ["active", "revoked", "expired"], summary: "Only licenses in this state." },
+      limit: { type: "string", value: "n", default: "50", summary: "Licenses per page, 1 to 200" },
+      all: { type: "boolean", summary: "Fetch every page" },
+      cursor: { type: "string", value: "cursor", summary: "Continue from the cursor a previous page printed" }
+    },
+    scopes: ["read:licenses"],
+    examples: [["authforge licenses list --status active"], ["authforge licenses list --all --json"]],
+    load: licenses("list")
+  },
+  {
+    path: ["licenses", "show"],
+    aliases: ["get"],
+    summary: "Show one license: status, expiry, devices, variables",
+    args: [KEY_ARG],
+    scopes: ["read:licenses"],
+    load: licenses("show")
+  },
+  {
+    path: ["licenses", "create"],
+    aliases: ["new"],
+    summary: "Create licenses for an app",
+    description:
+      "Without --days or --expires the license never expires. A bare date means 00:00 UTC at the start of that day. When the output is piped, the keys are printed one per line and nothing else.\n\nThe request carries an idempotency key, so a retry after a dropped connection never issues twice.",
+    flags: {
+      ...APP_FLAG,
+      quantity: { type: "string", short: "n", value: "n", default: "1", summary: "How many, 1 to 100" },
+      days: { type: "string", value: "n", summary: "Expire this many days from now" },
+      expires: { type: "string", value: "date", summary: "Expire on a date (2027-01-31) or date-time (2027-01-31T23:59:59Z)" },
+      devices: { type: "string", value: "n", default: "1", summary: "Devices that may use one license, 1 to 16" },
+      "unlimited-devices": { type: "boolean", summary: "Any number of devices: the license is not tied to hardware" },
+      label: { type: "string", value: "text", summary: "A note for yourself, up to 128 characters" },
+      email: { type: "string", value: "address", summary: "The customer's email (lets them use the customer portal)" }
+    },
+    scopes: ["write:licenses"],
+    examples: [
+      ["authforge licenses create --days 30"],
+      ["authforge licenses create -n 50 --expires 2027-12-31 --label reseller-batch-7 --json"],
+      ["authforge licenses create --devices 3 --email sam@example.com"]
+    ],
+    load: licenses("create")
+  },
+  {
+    path: ["licenses", "revoke"],
+    summary: "Revoke licenses: they stop validating until activated again",
+    args: [KEYS_ARG],
+    scopes: ["write:licenses"],
+    load: licenses("revoke")
+  },
+  {
+    path: ["licenses", "activate"],
+    summary: "Reactivate revoked licenses",
+    description: "Does not change the expiry: an expired license stays expired until it is extended.",
+    args: [KEYS_ARG],
+    scopes: ["write:licenses"],
+    load: licenses("activate")
+  },
+  {
+    path: ["licenses", "extend"],
+    summary: "Move a license's expiry",
+    description:
+      "--days adds to the current expiry, or to now if the license has already expired. --until sets the date outright, and may also move it earlier.\n\nA license that never expires cannot be extended, and a dated license cannot be made permanent: the API has no way to remove an expiry.",
+    args: [KEY_ARG],
+    flags: {
+      days: { type: "string", value: "n", summary: "Add this many days" },
+      until: { type: "string", value: "date", summary: "Set the expiry to a date (2027-01-31) or date-time" }
+    },
+    scopes: ["read:licenses", "write:licenses"],
+    examples: [["authforge licenses extend A3K9-BFWX-7NP2-QHDT --days 30"], ["authforge licenses extend A3K9-BFWX-7NP2-QHDT --until 2027-06-30"]],
+    load: licenses("extend")
+  },
+  {
+    path: ["licenses", "reset-hwid"],
+    aliases: ["reset"],
+    summary: "Forget the devices bound to licenses, so they can be used on new ones",
+    args: [KEYS_ARG],
+    scopes: ["write:licenses"],
+    load: licenses("resetHwid")
+  },
+  {
+    path: ["licenses", "set-devices"],
+    summary: "Change how many devices may use a license",
+    description: "Lowering the number does not unbind anything: the most recently bound devices keep working.",
+    args: [KEY_ARG, { name: "count", summary: "Devices allowed, 1 to 16" }],
+    scopes: ["write:licenses"],
+    load: licenses("setDevices")
+  },
+  {
+    path: ["licenses", "set-email"],
+    summary: "Set or clear the customer email on a license",
+    args: [KEY_ARG, { name: "email", summary: "The customer's email address", optional: true }],
+    flags: { clear: { type: "boolean", summary: "Remove the email" } },
+    scopes: ["write:licenses"],
+    examples: [["authforge licenses set-email A3K9-BFWX-7NP2-QHDT sam@example.com"], ["authforge licenses set-email A3K9-BFWX-7NP2-QHDT --clear"]],
+    load: licenses("setEmail")
+  },
+  {
+    path: ["licenses", "delete"],
+    aliases: ["rm"],
+    summary: "Delete licenses for good",
+    description: "A deleted license cannot be brought back. To stop one from working and keep its record, revoke it instead.",
+    args: [KEYS_ARG],
+    scopes: ["write:licenses"],
+    load: licenses("remove")
+  },
+  {
+    path: ["licenses", "vars", "get"],
+    aliases: ["list", "ls"],
+    summary: "Show a license's variables",
+    args: [KEY_ARG],
+    scopes: ["read:licenses"],
+    load: licenses("varsGet")
+  },
+  {
+    path: ["licenses", "vars", "set"],
+    summary: "Set variables on a license, keeping the others",
+    args: [KEY_ARG, { name: "name=value", summary: "One or more assignments", variadic: true }],
+    flags: { ...STRING_FLAG, replace: { type: "boolean", summary: "Replace the whole set instead of adding to it" } },
+    scopes: ["read:licenses", "write:licenses"],
+    examples: [["authforge licenses vars set A3K9-BFWX-7NP2-QHDT tier=pro seats=5"]],
+    load: licenses("varsSet")
+  },
+  {
+    path: ["licenses", "vars", "unset"],
+    aliases: ["rm"],
+    summary: "Remove variables from a license",
+    args: [KEY_ARG, { name: "name", summary: "One or more variable names", variadic: true }],
+    scopes: ["read:licenses", "write:licenses"],
+    load: licenses("varsUnset")
+  },
+  {
+    path: ["licenses", "import"],
+    summary: "Import existing license keys from a CSV file",
+    description:
+      "The file needs a header line with a `key` column; email, label, expires, seats, hwids, status, variables and var.<name> columns are read when present. Run with --dry-run first: it checks every line and writes nothing. A real import prints an import ID, which `licenses import-undo` takes to remove what it created.",
+    args: [{ name: "file", summary: "Path to the CSV file (up to 2 MB, 5,000 rows)" }],
+    flags: { ...APP_FLAG, "dry-run": { type: "boolean", summary: "Check the file and report what would happen; write nothing" } },
+    scopes: ["write:licenses"],
+    examples: [["authforge licenses import keys.csv --dry-run"], ["authforge licenses import keys.csv"]],
+    load: offline("importFile")
+  },
+  {
+    path: ["licenses", "import-undo"],
+    summary: "Delete every license one import created",
+    args: [{ name: "import-id", summary: "The ID a real import printed" }],
+    flags: APP_FLAG,
+    scopes: ["write:licenses"],
+    load: offline("importUndo")
+  },
+  {
+    path: ["licenses", "offline", "mint"],
+    summary: "Create an offline license file (costs 1 credit)",
+    description:
+      "Writes <license-key>.authforge to the current folder, or to --out. Give the device IDs the file is for with --hwid, or pass --any-machine for a file that works anywhere. --expires takes a date-time with an offset or `never`; `never` needs a license that does not expire itself.",
+    args: [KEY_ARG],
+    flags: {
+      hwid: { type: "string", value: "id", multiple: true, summary: "A device ID the file is bound to (up to 16)." },
+      "any-machine": { type: "boolean", summary: "A file bound to no device" },
+      expires: { type: "string", value: "when", summary: "When the file stops working: a date-time such as 2027-01-31T23:59:59Z, or `never`" },
+      days: { type: "string", value: "n", summary: "The file stops working this many days from now" },
+      out: { type: "string", short: "o", value: "path", summary: "Where to write the file; `-` prints it to stdout" }
+    },
+    scopes: ["write:licenses"],
+    examples: [["authforge licenses offline mint A3K9-BFWX-7NP2-QHDT --hwid hw-9c2f --days 365"]],
+    load: offline("mint")
+  },
+  {
+    path: ["licenses", "offline", "list"],
+    aliases: ["ls"],
+    summary: "Offline files minted for a license (never the files themselves)",
+    args: [KEY_ARG],
+    scopes: ["read:licenses"],
+    load: offline("files")
+  },
+  {
+    path: ["licenses", "offline", "machines"],
+    summary: "Machines that activated a license offline by themselves",
+    args: [KEY_ARG],
+    scopes: ["read:licenses"],
+    load: offline("machines")
+  },
+  {
+    path: ["licenses", "offline", "release"],
+    summary: "Free the seat one self-activated machine holds",
+    description: "The released machine's file keeps working until it expires; the seat becomes free for another machine.",
+    args: [KEY_ARG, { name: "machine", summary: "The machine's ID from `licenses offline machines`, or the start of it" }],
+    scopes: ["read:licenses", "write:licenses"],
+    load: offline("release")
+  },
+
+  // --- logs ------------------------------------------------------------------
+  {
+    path: ["logs", "tail"],
+    summary: "Follow an app's authentication log live",
+    description:
+      "Prints the newest rows and then each new one as it arrives, until Ctrl+C. Rows appear about two seconds after the event. The filters are applied here, to what is fetched. With --json every row is one JSON object per line.",
+    flags: {
+      ...APP_FLAG,
+      since: { type: "string", value: "when", summary: "Start from here instead of the newest rows: a duration (10m, 2h) or a date-time" },
+      limit: { type: "string", value: "n", default: "20", summary: "Rows to start with, 1 to 500" },
+      result: { type: "string", value: "result", multiple: true, summary: "Only rows with this result (success, invalid_key, hwid_mismatch, expired, revoked, ...)." },
+      failures: { type: "boolean", summary: "Only rows that are not a success" },
+      license: { type: "string", value: "key", summary: "Only rows for this license key" },
+      hwid: { type: "string", value: "id", summary: "Only rows from this device ID" },
+      ip: { type: "string", value: "address", summary: "Only rows from this IP address" },
+      interval: { type: "string", value: "seconds", default: "3", summary: "Seconds between checks, 2 to 60" },
+      follow: { type: "boolean", negated: true, summary: "Print what there is and exit" }
+    },
+    scopes: ["read:logs"],
+    examples: [
+      ["authforge logs tail"],
+      ["authforge logs tail --failures --since 1h"],
+      ["authforge logs tail --no-follow --limit 200 --json | jq -r .licenseKey"]
+    ],
+    load: logs("tail")
+  },
+  {
+    path: ["logs", "search"],
+    summary: "Search the last 90 days of an app's authentication log",
+    description: "Newest first. Without --from, the last 24 hours. The filters are applied by the API.",
+    flags: {
+      ...APP_FLAG,
+      from: { type: "string", value: "when", default: "24h", summary: "Start of the window: a duration back from now, or a date-time" },
+      to: { type: "string", value: "when", summary: "End of the window (default: now)" },
+      result: { type: "string", value: "result", summary: "Only rows with this result" },
+      license: { type: "string", value: "key", summary: "Only rows for this license key" },
+      hwid: { type: "string", value: "id", summary: "Only rows from this device ID" },
+      ip: { type: "string", value: "address", summary: "Only rows from this IP address" },
+      limit: { type: "string", value: "n", default: "100", summary: "Rows per page, 1 to 500" },
+      all: { type: "boolean", summary: "Fetch every page" },
+      cursor: { type: "string", value: "cursor", summary: "Continue from the cursor a previous page printed" }
+    },
+    scopes: ["read:logs"],
+    examples: [["authforge logs search --from 7d --result hwid_mismatch"], ["authforge logs search --license A3K9-BFWX-7NP2-QHDT --from 30d"]],
+    load: logs("search")
+  },
+
+  // --- webhooks ----------------------------------------------------------------
+  {
+    path: ["webhooks", "list"],
+    aliases: ["ls"],
+    summary: "List an app's webhooks",
+    flags: APP_FLAG,
+    scopes: ["read:webhooks"],
+    load: webhooks("list")
+  },
+  {
+    path: ["webhooks", "create"],
+    aliases: ["new"],
+    summary: "Create a webhook",
+    description: `Prints the signing secret, which is shown this once. An app can have 5 webhooks. A Discord webhook URL is sent Discord's message format automatically.\n\nEvents: ${WEBHOOK_EVENTS.join(", ")}.`,
+    args: [{ name: "url", summary: "Where events are sent: an https URL with a public hostname" }],
+    flags: {
+      ...APP_FLAG,
+      event: { type: "string", value: "event", multiple: true, summary: "An event to send." },
+      "all-events": { type: "boolean", summary: "Send every event" },
+      format: { type: "string", value: "format", choices: ["raw", "discord"], summary: "Payload format (default: by URL)." },
+      disabled: { type: "boolean", summary: "Create it switched off" }
+    },
+    scopes: ["write:webhooks"],
+    examples: [["authforge webhooks create https://example.com/hooks/authforge --event license.created --event license.revoked"]],
+    load: webhooks("create")
+  },
+  {
+    path: ["webhooks", "update"],
+    summary: "Change a webhook's URL, events or format, or switch it on or off",
+    args: [WEBHOOK_ARG],
+    flags: {
+      ...APP_FLAG,
+      url: { type: "string", value: "url", summary: "New URL" },
+      event: { type: "string", value: "event", multiple: true, summary: "The events to send from now on (replaces the list)." },
+      "all-events": { type: "boolean", summary: "Send every event" },
+      format: { type: "string", value: "format", choices: ["raw", "discord"], summary: "Payload format." },
+      enable: { type: "boolean", summary: "Switch it on (held deliveries go out)" },
+      disable: { type: "boolean", summary: "Switch it off" }
+    },
+    scopes: ["read:webhooks", "write:webhooks"],
+    load: webhooks("update")
+  },
+  {
+    path: ["webhooks", "delete"],
+    aliases: ["rm"],
+    summary: "Delete a webhook",
+    args: [WEBHOOK_ARG],
+    flags: APP_FLAG,
+    scopes: ["read:webhooks", "write:webhooks"],
+    load: webhooks("remove")
+  },
+  {
+    path: ["webhooks", "test"],
+    summary: "Send a test event and report what the endpoint answered",
+    description: "Exits with a failure when the endpoint did not answer 2xx. At most 10 tests in 10 minutes per account.",
+    args: [WEBHOOK_ARG],
+    flags: APP_FLAG,
+    scopes: ["read:webhooks", "write:webhooks"],
+    load: webhooks("test")
+  },
+  {
+    path: ["webhooks", "rotate-secret"],
+    summary: "Replace a webhook's signing secret",
+    description: "Prints the new secret once. The old one keeps being accepted for 24 hours, so the endpoint can be updated without losing events.",
+    args: [WEBHOOK_ARG],
+    flags: APP_FLAG,
+    scopes: ["read:webhooks", "write:webhooks"],
+    load: webhooks("rotateSecret")
+  },
+  {
+    path: ["webhooks", "deliveries"],
+    summary: "Recent deliveries of a webhook, newest first",
+    description: "Deliveries are kept for 14 days.",
+    args: [WEBHOOK_ARG],
+    flags: {
+      ...APP_FLAG,
+      status: { type: "string", value: "status", choices: ["delivered", "retrying", "waiting", "failed"], summary: "Only deliveries in this state." },
+      limit: { type: "string", value: "n", default: "50", summary: "Deliveries per page, 1 to 100" },
+      cursor: { type: "string", value: "cursor", summary: "Continue from the cursor a previous page printed" }
+    },
+    scopes: ["read:webhooks"],
+    load: webhooks("deliveries")
+  },
+  {
+    path: ["webhooks", "replay"],
+    summary: "Send deliveries again: one by ID, or every failed one in a time range",
+    args: [WEBHOOK_ARG, { name: "delivery", summary: "A delivery ID from `webhooks deliveries`", optional: true }],
+    flags: {
+      ...APP_FLAG,
+      from: { type: "string", value: "when", summary: "Start of the range: a duration back from now, or a date-time" },
+      to: { type: "string", value: "when", summary: "End of the range (default: now)" },
+      status: { type: "string", value: "status", summary: "With a range: failed, waiting, or both separated by a comma (default: both)" }
+    },
+    scopes: ["read:webhooks", "write:webhooks"],
+    examples: [["authforge webhooks replay 3f2a --from 6h", "Everything that failed or is waiting in the last 6 hours"]],
+    load: webhooks("replay")
+  },
+
+  // --- security ----------------------------------------------------------------
+  {
+    path: ["security", "list"],
+    aliases: ["ls"],
+    summary: "Show an app's block and allow lists",
+    flags: APP_FLAG,
+    scopes: ["read:apps"],
+    load: security("list")
+  },
+  {
+    path: ["security", "block"],
+    summary: "Block a device ID or an IP address",
+    args: SECURITY_ARGS,
+    flags: APP_FLAG,
+    scopes: ["write:apps"],
+    examples: [["authforge security block ip 203.0.113.9"], ["authforge security block hwid hw-9c2f"]],
+    load: security("block")
+  },
+  {
+    path: ["security", "unblock"],
+    summary: "Take a device ID or an IP address off the block list",
+    args: SECURITY_ARGS,
+    flags: APP_FLAG,
+    scopes: ["write:apps"],
+    load: security("unblock")
+  },
+  {
+    path: ["security", "allow"],
+    summary: "Put a device ID or an IP address on the allow list",
+    description: "As soon as an allow list has an entry, only its entries are let through.",
+    args: SECURITY_ARGS,
+    flags: APP_FLAG,
+    scopes: ["write:apps"],
+    load: security("allow")
+  },
+  {
+    path: ["security", "unallow"],
+    summary: "Take a device ID or an IP address off the allow list",
+    args: SECURITY_ARGS,
+    flags: APP_FLAG,
+    scopes: ["write:apps"],
+    load: security("unallow")
+  },
+
+  // --- more --------------------------------------------------------------------
+  {
+    path: ["api"],
+    summary: "Send an authenticated request to any Developer API route",
+    description:
+      "For routes the CLI has no command for, and for scripts. The path starts with /v1. The answer is printed as JSON; a failed request prints the API's error and exits non-zero.",
+    args: [
+      { name: "method", summary: "GET, POST, PUT or DELETE" },
+      { name: "path", summary: "For example /v1/apps" }
+    ],
+    flags: {
+      data: { type: "string", short: "d", value: "json", summary: "JSON body; @file reads it from a file, @- from stdin" },
+      query: { type: "string", value: "name=value", multiple: true, summary: "A query parameter." },
+      "idempotency-key": { type: "string", value: "key", summary: "Sent as the Idempotency-Key header" }
+    },
+    examples: [["authforge api GET /v1/apps"], ["authforge api GET /v1/licenses --query appId=7c1d0a52-... --query limit=5"]],
+    load: misc("api")
+  },
+  {
+    path: ["completion"],
+    summary: "Print a shell completion script",
+    args: [{ name: "shell", summary: "bash, zsh, fish or powershell" }],
+    examples: [
+      ["authforge completion powershell >> $PROFILE"],
+      ["authforge completion bash > ~/.local/share/bash-completion/completions/authforge"],
+      ["authforge completion zsh > ~/.zfunc/_authforge"],
+      ["authforge completion fish > ~/.config/fish/completions/authforge.fish"]
+    ],
+    load: misc("completion")
+  },
+  {
+    path: ["help"],
+    summary: "Show help for a command",
+    args: [{ name: "command", summary: "The command", optional: true, variadic: true }],
+    load: async () => async () => undefined
+  }
+];
+
+let cached: Registry<Handler> | null = null;
+
+export function registry(): Registry<Handler> {
+  cached ??= new Registry<Handler>(GROUPS, COMMANDS);
+  return cached;
+}
