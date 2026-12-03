@@ -1,0 +1,119 @@
+// Runs the built dist/cli.js the way a user's shell does, as a separate
+// process with real pipes. The unit tests run the commands in-process; this
+// catches what only the bundle can get wrong: a missing chunk, a bad shebang,
+// a command that will not load, output that hangs instead of exiting.
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const cli = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
+const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+const configDir = mkdtempSync(join(tmpdir(), "authforge-smoke-"));
+
+let failed = 0;
+
+function run(args, { env = {}, input } = {}) {
+  const started = performance.now();
+  const childEnv = {
+    ...process.env,
+    // Nothing here may touch a real sign-in or the real service.
+    AUTHFORGE_CONFIG_DIR: configDir,
+    AUTHFORGE_KEY_STORAGE: "file",
+    AUTHFORGE_API_URL: "http://127.0.0.1:9",
+    ...env
+  };
+  // Whatever the machine running this has set must not decide the result.
+  for (const name of ["AUTHFORGE_API_KEY", "AUTHFORGE_APP", "AUTHFORGE_ASCII", "AUTHFORGE_DEBUG", "NO_COLOR", "FORCE_COLOR"]) {
+    if (!(name in env)) {
+      delete childEnv[name];
+    }
+  }
+  const result = spawnSync(process.execPath, [cli, ...args], { encoding: "utf8", input: input ?? "", timeout: 20_000, env: childEnv });
+  return { ...result, ms: Math.round(performance.now() - started) };
+}
+
+function check(name, ok, detail = "") {
+  if (ok) {
+    console.log(`  ok    ${name}`);
+  } else {
+    failed += 1;
+    console.log(`  FAIL  ${name}${detail ? `\n        ${String(detail).split("\n").join("\n        ")}` : ""}`);
+  }
+}
+
+// eslint-disable-next-line no-control-regex
+const hasEscape = (text) => /\u001b/.test(text);
+
+console.log(`smoke: dist/cli.js on Node ${process.versions.node}, ${process.platform}`);
+
+const version = run(["--version"]);
+check("--version prints the package version", version.status === 0 && version.stdout.trim() === pkg.version, version.stdout + version.stderr);
+
+const help = run(["--help"]);
+check(
+  "--help lists the commands",
+  help.status === 0 && ["login", "licenses", "logs", "webhooks", "completion"].every((word) => help.stdout.includes(word)),
+  help.stdout + help.stderr
+);
+check("piped output carries no escape codes", !hasEscape(help.stdout) && !hasEscape(help.stderr));
+
+// With pipes instead of a terminal there is nothing to draw on: help, not the interactive mode.
+const bare = run([]);
+check("no arguments and no terminal prints help and exits", bare.status === 0 && bare.stdout.includes("Usage"), bare.stdout + bare.stderr);
+
+// Every command's module loads from the bundle and renders its help.
+const completion = run(["completion", "bash"]);
+check("completion bash prints a script", completion.status === 0 && completion.stdout.includes("authforge"), completion.stderr);
+const paths = [
+  ["login"], ["logout"], ["whoami"], ["status"], ["use"],
+  ["apps", "list"], ["apps", "create"], ["apps", "vars", "set"],
+  ["licenses", "list"], ["licenses", "create"], ["licenses", "extend"], ["licenses", "import"], ["licenses", "offline", "mint"],
+  ["logs", "tail"], ["logs", "search"],
+  ["webhooks", "create"], ["webhooks", "replay"],
+  ["security", "block"], ["api"], ["completion"]
+];
+const broken = paths.filter((path) => {
+  const result = run([...path, "--help"]);
+  return result.status !== 0 || !result.stdout.includes("Usage");
+});
+check(`--help works for ${paths.length} commands`, broken.length === 0, broken.map((path) => path.join(" ")).join(", "));
+
+const typo = run(["licences", "list"]);
+check("a mistyped command exits 2 and suggests the right one", typo.status === 2 && typo.stderr.includes("licenses"), typo.stderr);
+
+const signedOut = run(["apps", "list"]);
+check(
+  "a command without a sign-in exits 3 and says how to sign in",
+  signedOut.status === 3 && signedOut.stderr.includes("authforge login") && signedOut.stdout === "",
+  signedOut.stderr
+);
+
+const asJson = run(["apps", "list", "--json"]);
+let parsed = null;
+try {
+  parsed = JSON.parse(asJson.stderr);
+} catch {
+  // Reported below.
+}
+check("with --json the error is one JSON document on stderr", asJson.status === 3 && parsed?.error?.code === "not_signed_in", asJson.stderr);
+
+// A key that the (unreachable) service cannot check: a network error, exit 7, and no key in the output.
+const key = `af_live_${"0".repeat(40)}`;
+const offline = run(["whoami"], { env: { AUTHFORGE_API_KEY: key } });
+check("an unreachable service exits 7 with a next step", offline.status === 7 && /connection|reach/i.test(offline.stderr), offline.stderr);
+check("the key is never printed", !offline.stdout.includes(key) && !offline.stderr.includes(key));
+
+// Start-up: generous enough for a loaded CI machine, tight enough to notice a heavy import on the fast path.
+const timings = [run(["--version"]).ms, run(["--version"]).ms, run(["--version"]).ms];
+const best = Math.min(...timings);
+check(`--version starts in under 1.5 s (best of three: ${best} ms)`, best < 1_500);
+
+rmSync(configDir, { recursive: true, force: true });
+
+if (failed > 0) {
+  console.log(`smoke: ${failed} failed`);
+  process.exit(1);
+}
+console.log("smoke: all passed");
