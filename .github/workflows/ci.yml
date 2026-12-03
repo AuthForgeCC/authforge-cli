@@ -1,0 +1,33 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: ${{ matrix.os }}, Node ${{ matrix.node-version }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # The CLI promises Windows, macOS and Linux, on every Node it supports.
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        node-version: ["22.x", "24.x"]
+    steps:
+      # Actions are pinned to a commit; the comment names the release. Dependabot updates both.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ matrix.node-version }}
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - run: npm ci
+      # Type-check, tests against the local fake API, build, and a smoke run of the built binary.
+      - run: npm run check
+      - name: The package holds only what is published
+        run: npm pack --dry-run

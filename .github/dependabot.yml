@@ -1,0 +1,26 @@
+version: 2
+updates:
+  # The workflow pins each action to a commit with the release in a comment.
+  # Dependabot raises both together when the action publishes a new release.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      # Ink and React are built against each other: they move together.
+      interactive:
+        patterns: ["ink", "react", "@types/react"]
+      tooling:
+        patterns: ["typescript", "esbuild", "vitest", "@types/node"]
+        update-types: ["minor", "patch"]
+    ignore:
+      # The types follow the oldest Node the CLI supports, not the newest.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
