@@ -1,0 +1,58 @@
+{
+  "name": "authforge",
+  "version": "2.0.0",
+  "description": "The AuthForge command line: manage apps, licenses, webhooks and logs from a terminal or CI",
+  "type": "module",
+  "bin": {
+    "authforge": "dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "dev": "node scripts/build.mjs && node dist/cli.js",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run",
+    "check": "npm run typecheck && npm run test && npm run build && node scripts/smoke.mjs",
+    "prepack": "npm run build"
+  },
+  "license": "MIT",
+  "homepage": "https://docs.authforge.cc/cli",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/AuthForgeCC/authforge-cli.git"
+  },
+  "bugs": {
+    "url": "https://github.com/AuthForgeCC/authforge-cli/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "keywords": [
+    "authforge",
+    "cli",
+    "license",
+    "licensing",
+    "license-keys",
+    "hwid"
+  ],
+  "optionalDependencies": {
+    "@napi-rs/keyring": "^2.1.2"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.7",
+    "@types/react": "19.3.3",
+    "esbuild": "0.28.2",
+    "ink": "8.0.0",
+    "react": "19.3.1",
+    "string-width": "9.0.0",
+    "typescript": "7.0.2",
+    "vitest": "5.1.2"
+  }
+}
