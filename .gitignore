@@ -1,0 +1,9 @@
+node_modules/
+dist/
+coverage/
+*.tgz
+
+# Logs and local env (never publish secrets)
+npm-debug.log*
+.env
+.env.*
