@@ -17,7 +17,7 @@ import { CliError, Exit, UsageError } from "../core/errors.js";
 import { paintStatus, printDone, printFields, printTable, type Column, type Field } from "../core/output.js";
 import { multiSelect } from "../core/prompt.js";
 import type { Services } from "../core/services.js";
-import { sanitizeInline } from "../core/style.js";
+import { sanitizeInline, type Style } from "../core/style.js";
 import { formatCountdown, formatDate, formatNumber, relativeTime } from "../core/time.js";
 
 function expiryText(expiresAt: string | null, now: Date): string {
@@ -27,7 +27,7 @@ function expiryText(expiresAt: string | null, now: Date): string {
   return `${formatDate(expiresAt)} (${relativeTime(expiresAt, now)})`;
 }
 
-function creditsText(account: AccountSummary): string {
+function creditsText(account: AccountSummary, style: Style): string {
   const parts = [`${formatNumber(account.creditBalance)} credits`];
   if (account.runwayDays !== null) {
     parts.push(`about ${formatNumber(account.runwayDays)} days at the current rate`);
@@ -35,7 +35,7 @@ function creditsText(account: AccountSummary): string {
   if (account.creditsUsedToday > 0) {
     parts.push(`${formatNumber(account.creditsUsedToday)} used today`);
   }
-  return parts.join(" · ");
+  return parts.join(` ${style.sym.middot} `);
 }
 
 /** Which scopes to ask for: the flag, a checklist on a terminal, or the defaults. */
@@ -100,7 +100,8 @@ export const login: Handler = async (ctx) => {
     }
     throw error;
   }
-  const startedAt = Date.now();
+  const clock = (): number => services.now().getTime();
+  const startedAt = clock();
 
   const opened = flags.negated("browser") ? false : await services.openBrowser(start.verifyUrl);
   io.error("");
@@ -117,11 +118,11 @@ export const login: Handler = async (ctx) => {
   const deadline = startedAt + start.expiresIn * 1_000;
   const waiting = io.liveLine(
     (frame) =>
-      `${style.accent(frame)} Waiting for approval ${style.dim(`${style.sym.middot} the code expires in ${formatCountdown(deadline - Date.now())}`)}`
+      `${style.accent(frame)} Waiting for approval ${style.dim(`${style.sym.middot} the code expires in ${formatCountdown(deadline - clock())}`)}`
   );
   let result;
   try {
-    result = await waitForApproval(http, start, { sleep: services.sleep, signal: ctx.signal, startedAt });
+    result = await waitForApproval(http, start, { sleep: services.sleep, now: clock, signal: ctx.signal, startedAt });
   } finally {
     waiting.stop();
   }
@@ -265,7 +266,7 @@ export const whoami: Handler = async (ctx) => {
   const prefix = info.key.prefix ? `${info.key.prefix}${style.sym.ellipsis}` : "(no prefix)";
   const fields: Field[] = [
     ["Account", info.account ? sanitizeInline(info.account.email ?? "(no email)") : null],
-    ["Credits", account ? creditsText(account) : null],
+    ["Credits", account ? creditsText(account, style) : null],
     ["Key", info.key.name ? `${prefix}  ${style.dim(sanitizeInline(info.key.name))}` : prefix],
     ["Scopes", scopes.join(", ") || "none"],
     ["Expires", expiryText(info.key.expiresAt, services.now())],
@@ -287,7 +288,7 @@ export const status: Handler = async (ctx) => {
     return;
   }
   if (glance.account) {
-    io.print(creditsText(glance.account));
+    io.print(creditsText(glance.account, io.out));
     if (glance.account.autoRefillEnabled) {
       io.print(io.out.dim("Auto-refill is on."));
     }

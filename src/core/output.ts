@@ -1,12 +1,12 @@
 import type { Io } from "./io.js";
 import { sanitizeInline, type Style } from "./style.js";
-import { padEnd, padStart, truncate, truncateMiddle, width } from "./width.js";
+import { padEnd, truncate, truncateMiddle, width } from "./width.js";
 
 export interface Column<Row> {
   header: string;
   /** Plain text for the cell. Sanitised and laid out here. */
   value: (row: Row) => string;
-  /** Colours the already padded cell. */
+  /** Colours the cell's text, after it has been cut to fit. */
   paint?: (text: string, row: Row, style: Style) => string;
   align?: "left" | "right";
   /** May be shortened when the terminal is narrow. */
@@ -83,22 +83,27 @@ export function renderTable<Row>(
   const laid = layout(columns, cells, options.columns);
   const indexes = laid.map((item) => columns.indexOf(item.column));
 
-  const fit = (text: string, item: Laid<Row>): string => {
+  // Padding goes outside the colour codes, so that trailing blanks can be
+  // trimmed whether or not the cell is painted.
+  const cell = (text: string, item: Laid<Row>, paint: (cut: string) => string): string => {
     const cut = item.column.middle
       ? truncateMiddle(text, item.width, style.sym.ellipsis)
       : truncate(text, item.width, style.sym.ellipsis);
-    return item.column.align === "right" ? padStart(cut, item.width) : padEnd(cut, item.width);
+    const blank = " ".repeat(Math.max(0, item.width - width(cut)));
+    const painted = cut === "" ? "" : paint(cut);
+    return item.column.align === "right" ? blank + painted : painted + blank;
   };
   const join = (parts: string[]): string => parts.join(" ".repeat(GAP)).trimEnd();
 
-  const lines = [join(laid.map((item) => style.dim(fit(item.column.header, item))))];
+  const lines = [join(laid.map((item) => cell(item.column.header, item, style.dim)))];
   rows.forEach((row, r) => {
     lines.push(
       join(
-        laid.map((item, i) => {
-          const text = fit(cells[r]?.[indexes[i] as number] ?? "", item);
-          return item.column.paint ? item.column.paint(text, row, style) : text;
-        })
+        laid.map((item, i) =>
+          cell(cells[r]?.[indexes[i] as number] ?? "", item, (cut) =>
+            item.column.paint ? item.column.paint(cut, row, style) : cut
+          )
+        )
       )
     );
   });
