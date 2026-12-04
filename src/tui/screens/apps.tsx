@@ -170,11 +170,25 @@ export function AppsScreen(): ReactNode {
     if (!app) {
       return;
     }
+    // The row changes with the message, not a request later: a second p
+    // straight after the first must act on what the screen says.
+    const show = (paused: boolean): void => {
+      const list = ui.cache.get("apps") as AppSummary[] | undefined;
+      if (list) {
+        ui.cache.set(
+          "apps",
+          list.map((item) => (item.appId === app.appId ? { ...item, paused } : item))
+        );
+      }
+    };
     if (app.paused) {
-      await ui.run("Resuming", (api, signal) => api.unpauseApp(app.appId, signal), {
+      const resumed = await ui.run("Resuming", (api, signal) => api.unpauseApp(app.appId, signal).then(() => true), {
         needs: ["admin:apps"],
         done: `${sanitizeInline(app.name)} is live again.`
       });
+      if (resumed) {
+        show(false);
+      }
     } else {
       if (!ui.need("admin:apps")) {
         return;
@@ -187,10 +201,13 @@ export function AppsScreen(): ReactNode {
       if (!ok) {
         return;
       }
-      await ui.run("Pausing", (api, signal) => api.pauseApp(app.appId, undefined, signal), {
+      const paused = await ui.run("Pausing", (api, signal) => api.pauseApp(app.appId, undefined, signal).then(() => true), {
         needs: ["admin:apps"],
         done: `Paused ${sanitizeInline(app.name)}.`
       });
+      if (paused) {
+        show(true);
+      }
     }
     ui.cache.delete(`app:${app.appId}`);
     reloadAll();
@@ -222,6 +239,14 @@ export function AppsScreen(): ReactNode {
       done: `Deleted ${name}.`
     });
     if (done) {
+      // Gone from the list with the message, not when the refresh returns.
+      const list = ui.cache.get("apps") as AppSummary[] | undefined;
+      if (list) {
+        ui.cache.set(
+          "apps",
+          list.filter((item) => item.appId !== app.appId)
+        );
+      }
       if (defaultId === app.appId) {
         await ui.services.config.setDefaultApp(null);
         setDefaultId(null);

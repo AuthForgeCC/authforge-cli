@@ -102,9 +102,34 @@ describe("apps", () => {
     await t.press("d");
     await t.waitFor("Type Alpha to confirm");
     await t.type("Alpha");
+    // The row goes with the message, before the refreshed list comes back.
+    const release = t.server.hold("GET", "/v1/apps");
     await t.press(KEY.enter);
     await t.waitFor((frame) => frame.includes("Deleted Alpha.") && !/Alpha\s+live/.test(frame) && /❯ Bravo/.test(frame));
     expect(t.server.calls("DELETE", /^\/v1\/apps\//)).toHaveLength(1);
+    release();
+  });
+
+  it("shows a pause at once, so a second p resumes even while the list is still refreshing", async () => {
+    const t = await tui();
+    t.server.addApp("Alpha");
+    t.start();
+    await t.waitFor(/Alpha\s+live/);
+
+    await t.press("p");
+    await t.waitFor("Pause Alpha?");
+    // The refresh after the pause does not come back until the test lets it.
+    const release = t.server.hold("GET", "/v1/apps");
+    await t.press("y");
+    await t.waitFor((frame) => frame.includes("Paused Alpha.") && /Alpha\s+paused/.test(frame));
+
+    await t.press("p");
+    await t.waitFor("Alpha is live again.");
+    expect(t.frame()).not.toContain("Pause Alpha?");
+    expect(t.server.calls("POST", /\/pause$/)).toHaveLength(1);
+    expect(t.server.calls("POST", /\/unpause$/)).toHaveLength(1);
+    release();
+    await t.waitFor(/Alpha\s+live/);
   });
 
   it("creates an app and shows its secret once, in a dialog", async () => {

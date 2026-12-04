@@ -261,6 +261,22 @@ export class FakeServer {
     this.faults.push({ ...fault, times: fault.times ?? 1 });
   }
 
+  /**
+   * Holds the answers to matching requests until the returned function is
+   * called: a slow network, for what the screen does in the meantime.
+   */
+  hold(method: string, path: string | RegExp): () => void {
+    let release: () => void = () => undefined;
+    const gate = { method, path, open: new Promise<void>((resolve) => (release = resolve)) };
+    this.gates.push(gate);
+    return () => {
+      this.gates.splice(this.gates.indexOf(gate), 1);
+      release();
+    };
+  }
+
+  private readonly gates: { method: string; path: string | RegExp; open: Promise<void> }[] = [];
+
   /** Requests to a path, most recent last. */
   calls(method: string, path: string | RegExp): Recorded[] {
     return this.requests.filter(
@@ -293,6 +309,13 @@ export class FakeServer {
       status: 0
     };
     this.requests.push(record);
+
+    const gate = this.gates.find(
+      (g) => g.method === method && (typeof g.path === "string" ? g.path === url.pathname : g.path.test(url.pathname))
+    );
+    if (gate) {
+      await gate.open;
+    }
 
     const send = (status: number, payload: unknown, headers: Record<string, string> = {}): void => {
       record.status = status;
