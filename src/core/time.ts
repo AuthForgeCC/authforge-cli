@@ -137,6 +137,20 @@ export function formatClock(iso: string): string {
   return `${pad(at.getHours())}:${pad(at.getMinutes())}:${pad(at.getSeconds())}`;
 }
 
+/**
+ * The day and wall-clock time of a log row, both in the user's own time zone:
+ * `2026-12-03 19:40:45`. The day is not the one in the timestamp, which is
+ * UTC: in the evening west of Greenwich that is already tomorrow.
+ */
+export function formatLocalDateTime(iso: string): string {
+  const at = new Date(iso);
+  if (Number.isNaN(at.getTime())) {
+    return iso;
+  }
+  const pad = (n: number): string => String(n).padStart(2, "0");
+  return `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())} ${formatClock(iso)}`;
+}
+
 /** `m:ss`, for the pairing countdown. */
 export function formatCountdown(ms: number): string {
   const seconds = Math.max(0, Math.ceil(ms / 1_000));

@@ -5,7 +5,7 @@ import { appLabel, type Handler } from "../core/command.js";
 import { isAbortError, UsageError } from "../core/errors.js";
 import type { Io } from "../core/io.js";
 import { sanitizeInline, type Style } from "../core/style.js";
-import { formatClock, parsePositiveInt, parseSince } from "../core/time.js";
+import { formatClock, formatLocalDateTime, parsePositiveInt, parseSince } from "../core/time.js";
 import { padEnd, truncate, truncateMiddle } from "../core/width.js";
 
 /** A row that is not a failure. Sampled heartbeats are logged as `heartbeat_ok`. */
@@ -53,7 +53,7 @@ export function resultText(row: LogRow, style: Style): string {
 export function formatLogRow(row: LogRow, style: Style, columns: number, withDate = false): string {
   const ok = isSuccess(row);
   const paint = ok ? style.green : style.red;
-  const time = withDate ? `${row.timestamp.slice(0, 10)} ${formatClock(row.timestamp)}` : formatClock(row.timestamp);
+  const time = withDate ? formatLocalDateTime(row.timestamp) : formatClock(row.timestamp);
   // "ok" and "x" differ in width when the terminal cannot show the symbols.
   const glyph = Math.max(style.sym.tick.length, style.sym.cross.length);
   const parts: string[] = [

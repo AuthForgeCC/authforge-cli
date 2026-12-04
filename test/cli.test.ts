@@ -5,7 +5,7 @@ import { COMMANDS, GROUPS, registry } from "../src/commands/index.js";
 import { CLI_SCOPES } from "../src/auth/pairing.js";
 import { renderTable, renderTsv, type Column } from "../src/core/output.js";
 import { createStyle, detectColorLevel, detectUnicode, sanitize, sanitizeInline } from "../src/core/style.js";
-import { parseDuration, parseSince, relativeTime } from "../src/core/time.js";
+import { formatClock, formatLocalDateTime, parseDuration, parseSince, relativeTime } from "../src/core/time.js";
 import { truncate, truncateMiddle, width, wrapText } from "../src/core/width.js";
 import { parseAssignments, parseValue } from "../src/core/vars.js";
 import { Sandbox } from "./helpers.js";
@@ -244,6 +244,17 @@ describe("tables", () => {
 });
 
 describe("small parsers", () => {
+  it("a log row's day is the user's own, like its time", () => {
+    // Half past midnight UTC: still the evening before anywhere west of Greenwich.
+    const iso = "2026-12-04T00:30:05.000Z";
+    const at = new Date(iso);
+    const pad = (n: number): string => String(n).padStart(2, "0");
+    const local = `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())} ${pad(at.getHours())}:${pad(at.getMinutes())}:05`;
+    expect(formatLocalDateTime(iso)).toBe(local);
+    expect(formatLocalDateTime(iso).slice(11)).toBe(formatClock(iso));
+    expect(formatLocalDateTime("not a time")).toBe("not a time");
+  });
+
   it("durations", () => {
     expect(parseDuration("90s")).toBe(90_000);
     expect(parseDuration("1h30m")).toBe(5_400_000);
