@@ -3,6 +3,7 @@
 
 # Never translate binary files
 *.png binary
+*.gif binary
 *.jpg binary
 *.ico binary
 *.dll binary

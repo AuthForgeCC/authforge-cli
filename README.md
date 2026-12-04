@@ -2,24 +2,7 @@
 
 The command line for [AuthForge](https://authforge.cc): manage apps, licenses, webhooks and the authentication log from a terminal, a script or CI.
 
-```
- AuthForge › Apps                         you@example.com · 12,400 credits · key expires in 30 d
-─────────────────────────────────────────────────────────────────────────────────────────────────
-   App                   Status   24 h  │
- ❯ Launcher              live      412  │ Launcher
-   Level Editor          paused      0  │ bd0f7be3-c951-4004-b463-da35ae9fe0f2
-   Dedicated Server      live       37  │
-                                        │ Status              ● live
-                                        │ Hourly cap          no cap
-                                        │ Daily cap           10,000
-                                        │
-                                        │ Last 24 hours
-                                        │ Authentications  412
-                                        │ Failed           9 (2.2%)
-                                        │ Devices          58
- 3 apps
- ↑↓ move   ⏎ licenses   t live log   w webhooks   n new app   / filter   ? help
-```
+![The interactive mode: browsing apps, filtering licenses, issuing three new ones and watching the live log](media/demo.gif)
 
 Run `authforge` with no arguments for the interactive mode above. Run it with a command for one result and an exit code: every command takes flags, and `--json` for scripts.
 
@@ -68,6 +51,10 @@ authforge logs tail --failures           # watch failed authentications live
 
 `authforge` on its own opens a full-screen view: your apps, each app's licenses, a live log, webhooks with their deliveries, and your account. It leaves the terminal as it found it.
 
+| An app's licenses | The live log |
+| --- | --- |
+| ![The licenses of one app: key, status, expiry, devices, label and email](media/licenses.png) | ![Authentications arriving live, the refused ones in red](media/live-log.png) |
+
 | Key | Does |
 | --- | --- |
 | `↑` `↓` or `j` `k` | Move. `g` and `G` jump to the ends, `PgUp` and `PgDn` move a page |
@@ -81,6 +68,8 @@ authforge logs tail --failures           # watch failed authentications live
 Each screen lists its own keys in the bottom line. Anything destructive asks first, and deleting an app asks for its name. An action your key has no scope for is dimmed, and pressing it says which scope is missing.
 
 ## Commands
+
+![Three commands and their output: status, licenses create and logs search](media/commands.png)
 
 | Command | What it does |
 | --- | --- |
@@ -190,6 +179,8 @@ npm run dev      # build and open the interactive mode
 ```
 
 The tests run every command and the interactive mode against a local fake of the API; nothing talks to the real service.
+
+The pictures in `media/` are made by `npm run media`: it records the real interactive mode and commands against that same fake API with made-up data (`test/media-demo.ts`), draws the frames as a terminal window and photographs them. It needs Edge, Chrome or Chromium and `ffmpeg`; run it again after changing how a screen looks.
 
 ### Releasing
 
