@@ -191,6 +191,17 @@ npm run dev      # build and open the interactive mode
 
 The tests run every command and the interactive mode against a local fake of the API; nothing talks to the real service.
 
+### Releasing
+
+A tag publishes. Raise the version, push the commit and its tag, and `.github/workflows/release.yml` checks the tag against `package.json`, runs `npm run check` and publishes to npm with provenance:
+
+```sh
+npm version patch    # or minor, major: edits package.json and the lockfile, commits, tags vX.Y.Z
+git push origin main --follow-tags
+```
+
+No npm token is stored: the package on npmjs.com names this repository and `release.yml` as its trusted publisher.
+
 ## Thanks
 
 The `authforge` name on npm belonged to Hosung ([devho](https://www.npmjs.com/~devho), [devho.net](https://devho.net)), who generously handed it over so the CLI could have it. Thank you, Hosung. Versions 1.x of this package are his earlier, unrelated project; the CLI begins at 2.0.0.

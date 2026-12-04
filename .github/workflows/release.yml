@@ -1,0 +1,66 @@
+name: Release
+
+# Pushing a tag vX.Y.Z publishes that version to npm. The same shape as the
+# Node SDK's release: no npm token is stored; npm trusts this workflow in this
+# repository (a "trusted publisher", set once in the package's settings on
+# npmjs.com) and the job proves who it is with a short-lived OIDC token.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-publish:
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      # Actions are pinned to a commit; the comment names the release. Dependabot updates both.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # No dependency cache here: the job that publishes installs from the lockfile, fresh.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          # npm 12+ (needed for OIDC trusted publishing) requires
+          # Node ^22.22.2 || ^24.15.0 || >=26.
+          node-version: "24.x"
+          registry-url: "https://registry.npmjs.org"
+      # A fixed npm, not @latest: this job can publish, so the tool doing it
+      # should not change under it between releases. Raise it on purpose.
+      - name: Install npm 12.2.3 (required for OIDC)
+        run: npm install -g npm@12.2.3
+      - name: Verify tag matches package version
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF#refs/tags/v}"
+          TAG="${TAG//$'\r'/}"
+          PKG=$(node -p "require('./package.json').version")
+          if [ "$TAG" != "$PKG" ]; then
+            echo "Tag v$TAG does not match package.json version $PKG"
+            exit 1
+          fi
+      - run: npm ci
+      # Type-check, tests against the local fake API, build, and a smoke run of
+      # the built binary: what is published is what passed.
+      - run: npm run check
+      # A version already on the registry is left alone (a re-pushed tag, or a
+      # version published by hand), instead of failing with E403.
+      - name: Publish to npm
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION=$(node -p "require('./package.json').version")
+          URL="https://registry.npmjs.org/authforge/${VERSION}"
+          CODE=$(curl -sS -o /dev/null -w "%{http_code}" "$URL")
+          if [ "$CODE" = "200" ]; then
+            echo "authforge@${VERSION} is already on the registry; skipping publish."
+            exit 0
+          fi
+          if [ "$CODE" != "404" ]; then
+            echo "Unexpected HTTP ${CODE} from ${URL} (expected 200 if published, 404 if not)"
+            exit 1
+          fi
+          npm publish --provenance --access public
