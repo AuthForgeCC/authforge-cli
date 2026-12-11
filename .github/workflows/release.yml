@@ -21,7 +21,7 @@ jobs:
       # Actions are pinned to a commit; the comment names the release. Dependabot updates both.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # No dependency cache here: the job that publishes installs from the lockfile, fresh.
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           # npm 12+ (needed for OIDC trusted publishing) requires
           # Node ^22.22.2 || ^24.15.0 || >=26.
