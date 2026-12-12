@@ -500,8 +500,10 @@ describe("signing in", () => {
       t.tick();
       await new Promise((resolve) => setTimeout(resolve, 40));
     }
-    const apps = await t.waitFor("Signed in. The key is stored in a file only your user account can read.");
-    expect(apps).toContain("Launcher");
+    await t.waitFor("Signed in. The key is stored in a file only your user account can read.");
+    // The notice can be drawn while the app list is still loading ("Starting…"),
+    // as on a slow runner; the list follows.
+    await t.waitFor("Launcher");
 
     const stored = JSON.parse(await readFile(join(t.dir, "credentials.json"), "utf8")) as Record<string, unknown>;
     const key = JSON.stringify(stored).match(/af_live_[A-Za-z0-9]+/)?.[0] ?? "";
