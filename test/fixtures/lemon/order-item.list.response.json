@@ -1,0 +1,12 @@
+{
+  "kind": "copied",
+  "source_url": "https://docs.lemonsqueezy.com/api/order-items/list-all-order-items",
+  "read_on": "2026-12-12",
+  "example_on_page": 3,
+  "endpoint": "GET /v1/order-items",
+  "direction": "response",
+  "case": "success",
+  "language": "json",
+  "not_json_because": "The page elides entries as `{...}` and leaves a trailing comma.",
+  "verbatim": "{\n  \"meta\": {\n    \"page\": {\n      \"currentPage\": 1,\n      \"from\": 1,\n      \"lastPage\": 1,\n      \"perPage\": 10,\n      \"to\": 10,\n      \"total\": 10\n    }\n  },\n  \"jsonapi\": {\n    \"version\": \"1.0\"\n  },\n  \"links\": {\n    \"first\": \"https://api.lemonsqueezy.com/v1/order-items?page%5Bnumber%5D=1&page%5Bsize%5D=10&sort=id\",\n    \"last\": \"https://api.lemonsqueezy.com/v1/order-items?page%5Bnumber%5D=1&page%5Bsize%5D=10&sort=id\"\n  },\n  \"data\": [\n    {\n      \"type\": \"order-items\",\n      \"id\": \"1\",\n      \"attributes\": {\n        \"order_id\": 1,\n        \"product_id\": 1,\n        \"variant_id\": 1,\n        \"product_name\": \"Lemonade\",\n        \"variant_name\": \"Citrus Blast\",\n        \"price\": 999,\n        \"quantity\": 1,\n        \"created_at\": \"2021-05-24T14:15:06.000000Z\",\n        \"updated_at\": \"2021-05-24T14:15:06.000000Z\"\n      },\n      \"relationships\": {\n        \"order\": {\n          \"links\": {\n            \"related\": \"https://api.lemonsqueezy.com/v1/order-items/1/order\",\n            \"self\": \"https://api.lemonsqueezy.com/v1/order-items/1/relationships/order\"\n          }\n        },\n        \"product\": {\n          \"links\": {\n            \"related\": \"https://api.lemonsqueezy.com/v1/order-items/1/product\",\n            \"self\": \"https://api.lemonsqueezy.com/v1/order-items/1/relationships/product\"\n          }\n        },\n        \"variant\": {\n          \"links\": {\n            \"related\": \"https://api.lemonsqueezy.com/v1/order-items/1/variant\",\n            \"self\": \"https://api.lemonsqueezy.com/v1/order-items/1/relationships/variant\"\n          }\n        }\n      },\n      \"links\": {\n        \"self\": \"https://api.lemonsqueezy.com/v1/order-items/1\"\n      }\n    },\n    {...},\n    {...},\n  ]\n}"
+}

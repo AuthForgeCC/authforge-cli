@@ -13,6 +13,7 @@ const licenses = (name: keyof typeof import("./licenses.js")) => async (): Promi
   (await import("./licenses.js"))[name] as Handler;
 const offline = (name: keyof typeof import("./offline.js")) => async (): Promise<Handler> =>
   (await import("./offline.js"))[name] as Handler;
+const lemon = (name: "importLemon") => async (): Promise<Handler> => (await import("./lemon.js"))[name];
 const logs = (name: keyof typeof import("./logs.js")) => async (): Promise<Handler> =>
   (await import("./logs.js"))[name] as Handler;
 const webhooks = (name: keyof typeof import("./webhooks.js")) => async (): Promise<Handler> =>
@@ -379,12 +380,37 @@ export const COMMANDS: readonly Command[] = [
     path: ["licenses", "import"],
     summary: "Import existing license keys from a CSV file",
     description:
-      "The file needs a header line with a `key` column; email, label, expires, seats, hwids, status, variables and var.<name> columns are read when present. Run with --dry-run first: it checks every line and writes nothing. A real import prints an import ID, which `licenses import-undo` takes to remove what it created.",
+      "The file needs a header line with a `key` column; email, label, expires, seats, hwids, status, variables, var.<name> and the lemon_ columns of a Lemon Squeezy key are read when present. Run with --dry-run first: it checks every line, writes nothing, and says what would be stored (with --json, every license as it would be stored). A real import prints an import ID, which `licenses import-undo` takes to remove what it created.",
     args: [{ name: "file", summary: "Path to the CSV file (up to 2 MB, 5,000 rows)" }],
     flags: { ...APP_FLAG, "dry-run": { type: "boolean", summary: "Check the file and report what would happen; write nothing" } },
     scopes: ["write:licenses"],
     examples: [["authforge licenses import keys.csv --dry-run"], ["authforge licenses import keys.csv"]],
     load: offline("importFile")
+  },
+  {
+    path: ["licenses", "import-lemon"],
+    summary: "Beta: import a Lemon Squeezy store's license keys and activations",
+    description:
+      "Beta. Reads your license keys, their activations and their order items from Lemon Squeezy's API, and imports them into an app with the key, email, expiry, activation limit, status, Lemon Squeezy IDs and activations they have there. It is built from Lemon Squeezy's documentation: an answer that does not have the documented shape stops the command before anything is written, and names the field.\n\nNothing is written before you have seen the preview: Lemon Squeezy's own counts beside what AuthForge would store, every key that is left out with the reason, and every key that is stored differently. The import runs only after you confirm that preview. --dry-run stops after the preview and writes it to a file, with every license as it would be stored. A store larger than one import (5,000 keys, 2 MB) goes in as several imports; each prints an import ID that `licenses import-undo` takes.\n\nThe Lemon Squeezy API key is read from the LEMON_API_KEY environment variable, or asked for at a prompt that does not show it. It is sent to api.lemonsqueezy.com and nowhere else: it is not stored, not logged and not sent to AuthForge, and there is no flag for it because flags end up in shell history.\n\nWhat the import decides: an activation limit above 16 is stored as 16; a key without a limit gets unlimited seats, which cannot be changed later; a key with more activations than seats keeps the newest; of more than 100 activations the 100 newest are imported.\n\nAn imported activation holds one of its key's seats. That is what an app needs that keeps calling activate and validate as it did at Lemon Squeezy. A device that an AuthForge SDK binds needs a free seat too, so for an app that moves to an SDK pass --no-activations.",
+    flags: {
+      ...APP_FLAG,
+      "product-id": { type: "string", value: "id", summary: "Only the keys of this Lemon Squeezy product (one AuthForge app per product)" },
+      "store-id": { type: "string", value: "id", summary: "Only the keys of this Lemon Squeezy store" },
+      activations: {
+        type: "boolean",
+        negated: true,
+        summary: "Leave the activations out, for an app that moves to an AuthForge SDK: there they would only hold seats"
+      },
+      "dry-run": { type: "boolean", summary: "Stop after the preview and write it to a file; import nothing" },
+      out: { type: "string", short: "o", value: "path", summary: "Where to write the preview (default with --dry-run: lemon-squeezy-preview-<time>.json)" }
+    },
+    scopes: ["write:licenses"],
+    examples: [
+      ["authforge licenses import-lemon --product-id 12345 --dry-run", "Read the store, show the preview, write it to a file"],
+      ["authforge licenses import-lemon --product-id 12345", "The same preview, then a question, then the import"],
+      ["authforge licenses import-lemon --product-id 12345 --no-activations", "The keys without their activations"]
+    ],
+    load: lemon("importLemon")
   },
   {
     path: ["licenses", "import-undo"],

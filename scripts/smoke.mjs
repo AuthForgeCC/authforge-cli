@@ -69,7 +69,7 @@ check("completion bash prints a script", completion.status === 0 && completion.s
 const paths = [
   ["login"], ["logout"], ["whoami"], ["status"], ["use"],
   ["apps", "list"], ["apps", "create"], ["apps", "vars", "set"],
-  ["licenses", "list"], ["licenses", "create"], ["licenses", "extend"], ["licenses", "import"], ["licenses", "offline", "mint"],
+  ["licenses", "list"], ["licenses", "create"], ["licenses", "extend"], ["licenses", "import"], ["licenses", "import-lemon"], ["licenses", "offline", "mint"],
   ["logs", "tail"], ["logs", "search"],
   ["webhooks", "create"], ["webhooks", "replay"],
   ["security", "block"], ["api"], ["completion"]

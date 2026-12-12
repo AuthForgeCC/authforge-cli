@@ -67,6 +67,10 @@ export class Services {
   readonly now: () => Date;
   readonly hostname: () => string;
   readonly openBrowser: (url: string) => Promise<boolean>;
+  /** The fetch every request goes through, also those that are not to AuthForge. */
+  readonly fetch: typeof fetch;
+  /** `--debug`: each request is logged to stderr. */
+  readonly debug: boolean;
   /**
    * Where the HTTP layer says what it is doing (a wait for a rate limit). The
    * interactive mode points this at its status line.
@@ -98,6 +102,8 @@ export class Services {
     this.now = options.now ?? (() => new Date());
     this.hostname = options.hostname ?? osHostname;
     this.openBrowser = options.openBrowser ?? (async () => false);
+    this.fetch = options.fetch ?? fetch;
+    this.debug = options.debug === true;
     this.notify = (text) => this.io.note(this.io.err.dim(text));
     this.debugLog = (text) => this.io.error(this.io.err.dim(text));
   }

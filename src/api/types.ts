@@ -258,6 +258,43 @@ export interface OfflineMachines {
   limit: number | null;
 }
 
+/** One thing a created row stores differently from what its line said. */
+export interface ImportChange {
+  code: string;
+  /** The column of the file it is about. */
+  column: string;
+  before: string;
+  after: string;
+}
+
+/** A license as the import stores it: every field the file decides. */
+export interface ImportLicensePreview {
+  status: "active" | "revoked";
+  expiresAt: string | null;
+  maxHwidSlots: number;
+  unlimitedHwidSlots?: true;
+  /** Device IDs and, for a Lemon Squeezy key, one `lsinst:<instance id>` entry per activation that holds a seat. */
+  hwidList: string[];
+  label?: string;
+  email?: string;
+  variables?: Variables;
+  /** The Lemon Squeezy record of an imported Lemon Squeezy key. */
+  origin?: Record<string, unknown>;
+}
+
+/** Counts over the rows that were created, or in a dry run would be. */
+export interface ImportTotals {
+  licenses: number;
+  /** What a validation would answer today. The three add up to `licenses`. */
+  status: { active: number; expired: number; revoked: number };
+  expiry: { withExpiry: number; withoutExpiry: number };
+  unlimitedSeats: number;
+  devicesBound: number;
+  lemon: { licenses: number; instances: number; instancesActive: number; instancesWithoutSeat: number };
+  /** Rows with at least one entry in `changes`. */
+  changed: number;
+}
+
 export interface ImportRow {
   line: number;
   key: string;
@@ -265,12 +302,17 @@ export interface ImportRow {
   reason?: string;
   message?: string;
   notes?: string[];
+  changes?: ImportChange[];
+  /** Dry run only, on a row that would be created: the license as the real run stores it. */
+  license?: ImportLicensePreview;
 }
 
 export interface ImportResult {
   dryRun: boolean;
   importId?: string;
   summary: { rows: number; created: number; skipped: number; rejected: number; failed: number };
+  /** Absent from an API that predates the import preview. */
+  totals?: ImportTotals;
   columns: Record<string, string>;
   variableColumns: { column: string; name: string; type: string }[];
   ignoredColumns: string[];

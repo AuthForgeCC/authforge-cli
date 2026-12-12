@@ -73,7 +73,33 @@ export const importFile: Handler = async (ctx) => {
 
     const read = Object.entries(result.columns).map(([field, column]) => `${field} from "${column}"`);
     const variables = result.variableColumns.map((v) => `variable ${v.name} (${v.type}) from "${v.column}"`);
+    // What the licenses are once stored: the API's own totals over the created rows.
+    const { totals } = result;
+    const stored =
+      totals && totals.licenses > 0
+        ? [
+            `${formatNumber(totals.status.active)} active`,
+            totals.status.expired > 0 ? `${formatNumber(totals.status.expired)} already expired` : "",
+            totals.status.revoked > 0 ? `${formatNumber(totals.status.revoked)} revoked` : "",
+            totals.expiry.withExpiry > 0 ? `${formatNumber(totals.expiry.withExpiry)} with an expiry date` : "",
+            totals.unlimitedSeats > 0 ? `${formatNumber(totals.unlimitedSeats)} with unlimited seats` : "",
+            totals.devicesBound > 0 ? `${plural(totals.devicesBound, "device")} bound` : "",
+            totals.changed > 0 ? `${formatNumber(totals.changed)} stored differently from the file` : ""
+          ]
+            .filter(Boolean)
+            .join(", ")
+        : null;
+    const lemon =
+      totals && totals.lemon.licenses > 0
+        ? `${plural(totals.lemon.licenses, "key")} with ${plural(totals.lemon.instances, "activation")}` +
+          (totals.lemon.instances > 0
+            ? `: ${formatNumber(totals.lemon.instancesActive)} keep working` +
+              (totals.lemon.instancesWithoutSeat > 0 ? `, ${formatNumber(totals.lemon.instancesWithoutSeat)} recorded without a seat` : "")
+            : "")
+        : null;
     printFields(io, [
+      [dryRun ? "Would be stored" : "Stored", stored],
+      ["From Lemon Squeezy", lemon],
       ["Columns read", [...read, ...variables].join(", ")],
       ["Columns ignored", result.ignoredColumns.join(", ")],
       ["Import ID", result.importId ?? null]

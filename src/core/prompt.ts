@@ -1,5 +1,6 @@
 import { emitKeypressEvents } from "node:readline";
 import { createInterface } from "node:readline/promises";
+import { Writable } from "node:stream";
 import { CancelledError, InterruptedError, UsageError } from "./errors.js";
 import type { Io } from "./io.js";
 
@@ -23,6 +24,39 @@ async function ask(io: Io, question: string): Promise<string> {
     throw error;
   } finally {
     rl.close();
+  }
+}
+
+/**
+ * Reads one line that must not appear on the screen (a secret). The question
+ * goes to stderr; what is typed is echoed nowhere. Needs a terminal: a secret
+ * is not read from a pipe, where it would have come from a file or a history.
+ */
+export async function askSecret(io: Io, question: string): Promise<string> {
+  if (!io.canPrompt) {
+    throw new UsageError("This asks for a secret, and there is no terminal to ask on.");
+  }
+  io.cleanup();
+  io.stderr.write(question);
+  // readline echoes to its output; this one goes nowhere.
+  const silent = new Writable({ write: (_chunk, _encoding, done) => done() });
+  const rl = createInterface({ input: io.stdin, output: silent, terminal: true });
+  let interrupted = false;
+  rl.on("SIGINT", () => {
+    interrupted = true;
+    rl.close();
+  });
+  try {
+    const answer = await rl.question("");
+    return answer.trim();
+  } catch (error) {
+    if (interrupted) {
+      throw new InterruptedError();
+    }
+    throw error;
+  } finally {
+    rl.close();
+    io.stderr.write("\n");
   }
 }
 

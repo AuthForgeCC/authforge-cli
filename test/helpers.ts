@@ -110,6 +110,8 @@ export interface CliRunOptions {
   sleep?: RunOptions["sleep"];
   openBrowser?: RunOptions["openBrowser"];
   launchTui?: RunOptions["launchTui"];
+  /** The fetch every request goes through: how a test stands in for a host that is not AuthForge. */
+  fetch?: typeof fetch;
 }
 
 /**
@@ -162,7 +164,8 @@ export class Sandbox {
       loadKeychain: async () => options.keychain ?? null,
       ...(options.now ? { now: options.now } : {}),
       ...(options.signal ? { signal: options.signal } : {}),
-      ...(options.launchTui ? { launchTui: options.launchTui } : {})
+      ...(options.launchTui ? { launchTui: options.launchTui } : {}),
+      ...(options.fetch ? { fetch: options.fetch } : {})
     });
     stdin.destroy();
     return {

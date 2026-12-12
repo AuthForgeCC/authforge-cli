@@ -6,7 +6,8 @@
 
 import { randomBytes, randomUUID } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import type { AddressInfo } from "node:net";
+import { fakeImport, ImportFileError } from "./fake-import.js";
+import { listenForFetch } from "./listen.js";
 import type {
   AppDetail,
   Delivery,
@@ -129,6 +130,13 @@ export class FakeServer {
     autoRefillEnabled: false
   };
   pairing: PairingBehaviour = { outcome: "approve", afterPolls: 1, days: 30, expiresIn: 600, interval: 5 };
+  /** Licenses the account may still import today, and the daily limit. */
+  importAllowance = 50_000;
+  importDailyCap = 50_000;
+  /** A dry run whose answer is larger than this is refused with import_preview_too_large. */
+  importPreviewMaxBytes = 5.5 * 1024 * 1024;
+  /** Answer as an API that does not know the Lemon Squeezy columns or the preview. */
+  importWithoutLemonColumns = false;
 
   private server: Server | null = null;
   private faults: Fault[] = [];
@@ -136,8 +144,7 @@ export class FakeServer {
   async start(): Promise<this> {
     const server = createServer((req, res) => void this.handle(req, res));
     this.server = server;
-    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-    this.url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    this.url = await listenForFetch(server);
     return this;
   }
 
@@ -799,38 +806,56 @@ export class FakeServer {
           }
           return ok({ importId: input.importId, removed, failed: 0, more: false });
         }
-        const lines = String(input.csv ?? "").split(/\r?\n/).filter((line) => line.trim() !== "");
-        const header = (lines.shift() ?? "").split(",").map((cell) => cell.trim());
-        if (!header.includes("key")) {
-          throw new HttpError(400, "import_bad_csv", "The file needs a column with the license keys");
+        if (typeof input.csv !== "string" || input.csv === "") {
+          bad();
         }
         const dryRun = input.dryRun === true;
         const importId = dryRun ? undefined : randomUUID();
-        const rows = lines.map((line, index) => {
-          const licenseKey = (line.split(",")[header.indexOf("key")] ?? "").trim();
-          if (!/^[A-Za-z0-9._-]{4,64}$/.test(licenseKey)) {
-            return { line: index + 2, key: licenseKey, outcome: "rejected", reason: "bad_key", message: "Not a valid key" };
+        let out;
+        try {
+          out = fakeImport({
+            csv: String(input.csv),
+            dryRun,
+            now: this.now(),
+            importId,
+            ownerOf: (licenseKey) => {
+              const existing = this.licenses.get(licenseKey);
+              return existing === undefined ? null : existing.appId === app.appId ? "this_app" : "elsewhere";
+            },
+            dailyRemaining: this.importAllowance,
+            dailyCap: this.importDailyCap
+          });
+        } catch (error) {
+          if (error instanceof ImportFileError) {
+            throw new HttpError(400, error.code, error.message);
           }
-          if (this.licenses.has(licenseKey)) {
-            return { line: index + 2, key: licenseKey, outcome: "skipped", reason: "exists", message: "Already in this app" };
-          }
-          if (!dryRun) {
-            this.addLicense(app.appId, { licenseKey, ...(importId ? { importId } : {}) });
-          }
-          return { line: index + 2, key: licenseKey, outcome: "created" };
-        });
-        const count = (outcome: string): number => rows.filter((row) => row.outcome === outcome).length;
-        return ok({
-          dryRun,
-          ...(importId ? { importId } : {}),
-          summary: { rows: rows.length, created: count("created"), skipped: count("skipped"), rejected: count("rejected"), failed: 0 },
-          columns: { key: "key" },
-          variableColumns: [],
-          ignoredColumns: header.filter((column) => column !== "key"),
-          rows,
-          limits: { maxRows: 5_000, dailyCap: 20_000, dailyRemaining: 20_000 },
-          ...(dryRun ? { withinDailyLimit: true } : {})
-        });
+          throw error;
+        }
+        if (this.importWithoutLemonColumns) {
+          // An API from before the Lemon Squeezy columns and the preview existed.
+          const { totals: _totals, ...older } = out.result;
+          return ok({
+            ...older,
+            ignoredColumns: String(input.csv).split(/\r?\n/, 1)[0]?.split(",").filter((name) => name.startsWith("lemon_")) ?? []
+          });
+        }
+        if (dryRun && Buffer.byteLength(JSON.stringify(out.result)) > this.importPreviewMaxBytes) {
+          throw new HttpError(
+            400,
+            "import_preview_too_large",
+            "The preview of this file is too large to send in one answer. Nothing was written. Split the file into smaller files and import them one after another."
+          );
+        }
+        if (!dryRun && out.created.length > this.importAllowance) {
+          throw new HttpError(429, "daily_license_import_quota_exceeded", "This file would create more licenses than this account can import today.", {}, {
+            remaining: this.importAllowance
+          });
+        }
+        this.importAllowance -= out.created.length;
+        for (const { key: licenseKey, license } of out.created) {
+          this.addLicense(app.appId, { licenseKey, ...license, createdAt: this.now().toISOString(), ...(importId ? { importId } : {}) });
+        }
+        return ok(out.result);
       }
 
       const license = this.license(id as string);

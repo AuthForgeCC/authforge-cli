@@ -85,6 +85,7 @@ Each screen lists its own keys in the bottom line. Anything destructive asks fir
 | `licenses reset-hwid`, `set-devices`, `set-email` | Devices and the customer email |
 | `licenses vars get`, `set`, `unset` | License variables |
 | `licenses import`, `import-undo` | Bring existing keys in from a CSV file |
+| `licenses import-lemon` | Beta. Read a Lemon Squeezy store's license keys and activations through its API and import them, after a preview you confirm |
 | `licenses offline mint`, `list`, `machines`, `release` | Offline license files |
 | `logs tail`, `logs search` | Follow the authentication log live; search the last 90 days |
 | `webhooks list`, `create`, `update`, `delete` | Manage webhooks |
