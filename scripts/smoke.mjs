@@ -72,7 +72,7 @@ const paths = [
   ["licenses", "list"], ["licenses", "create"], ["licenses", "extend"], ["licenses", "import"], ["licenses", "import-lemon"], ["licenses", "offline", "mint"],
   ["logs", "tail"], ["logs", "search"],
   ["webhooks", "create"], ["webhooks", "replay"],
-  ["security", "block"], ["api"], ["completion"]
+  ["security", "block"], ["api"], ["mcp"], ["completion"]
 ];
 const broken = paths.filter((path) => {
   const result = run([...path, "--help"]);
@@ -104,6 +104,61 @@ const key = `af_live_${"0".repeat(40)}`;
 const offline = run(["whoami"], { env: { AUTHFORGE_API_KEY: key } });
 check("an unreachable service exits 7 with a next step", offline.status === 7 && /connection|reach/i.test(offline.stderr), offline.stderr);
 check("the key is never printed", !offline.stdout.includes(key) && !offline.stderr.includes(key));
+
+// The MCP server, as a client starts it: JSON-RPC lines in, JSON-RPC lines out and nothing else on
+// stdout, exit 0 when the input closes.
+const rpc = (id, method, params) => JSON.stringify({ jsonrpc: "2.0", id, method, ...(params ? { params } : {}) });
+const session = [
+  rpc(1, "initialize", { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "smoke", version: "1" } }),
+  JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }),
+  rpc(2, "tools/list"),
+  rpc(3, "tools/call", { name: "list_apps", arguments: {} }),
+  rpc(4, "server/discover", { _meta: { "io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientCapabilities": {} } })
+].join("\n");
+function answers(result) {
+  const lines = result.stdout.split("\n").filter((line) => line !== "");
+  try {
+    return new Map(lines.map((line) => JSON.parse(line)).map((message) => [message.id, message]));
+  } catch {
+    return null;
+  }
+}
+const isWrite = (tool) => tool.annotations?.readOnlyHint !== true;
+
+const mcp = run(["mcp"], { input: `${session}\n` });
+const plain = answers(mcp);
+check(
+  "mcp answers a client and writes only JSON-RPC to stdout",
+  mcp.status === 0 && plain?.size === 4 && [...plain.values()].every((message) => message.jsonrpc === "2.0") && !hasEscape(mcp.stdout),
+  mcp.stdout + mcp.stderr
+);
+check(
+  "mcp shakes hands, lists read tools only, and answers server/discover",
+  plain?.get(1)?.result?.protocolVersion === "2025-11-25" &&
+    plain.get(1).result.serverInfo.version === pkg.version &&
+    plain.get(2)?.result?.tools?.length > 5 &&
+    !plain.get(2).result.tools.some(isWrite) &&
+    plain.get(4)?.result?.supportedVersions?.includes("2026-07-28"),
+  mcp.stdout
+);
+check(
+  "mcp without a sign-in says how to sign in, as a tool error",
+  plain?.get(3)?.result?.isError === true && plain.get(3).result.content[0].text.includes("authforge login"),
+  mcp.stdout
+);
+
+// With a key the (unreachable) service cannot vouch for: no write tool is offered, --allow-writes or not.
+const unchecked = run(["mcp", "--allow-writes"], { input: `${session}\n`, env: { AUTHFORGE_API_KEY: key } });
+const closed = answers(unchecked);
+check(
+  "mcp --allow-writes offers no write tool while the key's scopes are unknown",
+  unchecked.status === 0 &&
+    closed?.get(2)?.result?.tools?.length > 5 &&
+    !closed.get(2).result.tools.some(isWrite) &&
+    closed.get(3)?.result?.isError === true,
+  unchecked.stdout + unchecked.stderr
+);
+check("mcp never prints the key", !unchecked.stdout.includes(key) && !unchecked.stderr.includes(key));
 
 // Start-up: generous enough for a loaded CI machine, tight enough to notice a heavy import on the fast path.
 const timings = [run(["--version"]).ms, run(["--version"]).ms, run(["--version"]).ms];

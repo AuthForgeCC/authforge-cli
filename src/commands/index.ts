@@ -22,6 +22,8 @@ const security = (name: keyof typeof import("./security.js")) => async (): Promi
   (await import("./security.js"))[name] as Handler;
 const misc = (name: keyof typeof import("./misc.js")) => async (): Promise<Handler> =>
   (await import("./misc.js"))[name] as Handler;
+const mcp = (name: keyof typeof import("./mcp.js")) => async (): Promise<Handler> =>
+  (await import("./mcp.js"))[name] as Handler;
 
 const APP_ARG = { name: "app", summary: "App ID, name, or the start of either", optional: true } as const;
 const KEY_ARG = { name: "license-key", summary: "The license key" } as const;
@@ -667,6 +669,24 @@ export const COMMANDS: readonly Command[] = [
     },
     examples: [["authforge api GET /v1/apps"], ["authforge api GET /v1/licenses --query appId=7c1d0a52-... --query limit=5"]],
     load: misc("api")
+  },
+  {
+    path: ["mcp"],
+    summary: "Run the MCP server, so an AI assistant can work with your apps and licenses",
+    description:
+      "Starts a Model Context Protocol server on standard input and output, for an MCP client (Claude Code, Claude Desktop, an editor) to start. It gives the client tools for this account: apps, licenses, the authentication log, webhooks and the credit balance. It uses the key from `authforge login`, or AUTHFORGE_API_KEY.\n\nRead tools only, unless --allow-writes is given. That adds the tools that change something (create an app, create a license, revoke, reactivate and extend a license, reset its devices, change variables), and of those only the ones the key's scopes cover. Each changes one app or one license; there is no bulk tool, and nothing is deleted. No tool returns an app secret, a webhook secret or a signing key.\n\nThe client's configuration is the command `npx` with the arguments `-y authforge mcp`; nothing needs to be installed first. Standard output carries protocol messages and nothing else; notices go to standard error.",
+    flags: {
+      "allow-writes": {
+        type: "boolean",
+        summary: "Also offer the tools that change something, where the key has the scope"
+      }
+    },
+    examples: [
+      ["claude mcp add --transport stdio authforge -- npx -y authforge mcp", "Add it to Claude Code, read-only"],
+      ["claude mcp add --transport stdio authforge -- npx -y authforge mcp --allow-writes", "With the write tools"],
+      ["authforge login --scopes read", "A key that can only look, for the server to use"]
+    ],
+    load: mcp("serveMcp")
   },
   {
     path: ["completion"],

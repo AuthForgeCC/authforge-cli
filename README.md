@@ -92,6 +92,7 @@ Each screen lists its own keys in the bottom line. Anything destructive asks fir
 | `webhooks test`, `rotate-secret`, `deliveries`, `replay` | Check and repair deliveries |
 | `security list`, `block`, `unblock`, `allow`, `unallow` | Device and IP lists for an app |
 | `api <method> <path>` | An authenticated request to any Developer API route |
+| `mcp` | Run the MCP server, for an AI assistant to work with your apps and licenses. See [MCP server](#mcp-server) |
 | `completion <shell>` | Shell completion for bash, zsh, fish and PowerShell |
 
 An app can be given by ID, by name, or by the start of either. `licenses revoke`, `activate`, `reset-hwid` and `delete` take several keys at once.
@@ -133,6 +134,77 @@ What scripts can rely on:
 | 6 | Out of credits |
 | 7 | AuthForge could not be reached, or is in maintenance |
 | 130 | Interrupted with Ctrl+C |
+
+## MCP server
+
+`authforge mcp` is a [Model Context Protocol](https://modelcontextprotocol.io) server. With it an AI assistant that speaks MCP (Claude Code, Claude Desktop, an editor) can look at your apps, licenses, authentication log and credit balance, and change them if you allow it. It runs on your machine, started by the assistant, and talks to the same Developer API as every other command. This is the server that manages your account; the documentation search server at docs.authforge.cc is a different one.
+
+Give it a key first. Either sign in once, best with a key that can only look:
+
+```sh
+npx authforge login --scopes read
+```
+
+or create a key in the [dashboard](https://app.authforge.cc/api-keys) and pass it as `AUTHFORGE_API_KEY` in the configuration below.
+
+**Claude Code:**
+
+```sh
+claude mcp add --transport stdio authforge -- npx -y authforge mcp
+```
+
+With a key from the dashboard instead of a sign-in: `claude mcp add --transport stdio --env AUTHFORGE_API_KEY=af_live_... authforge -- npx -y authforge mcp`.
+
+**Claude Desktop** and other clients that take a JSON configuration (`claude_desktop_config.json`; leave `env` out to use the sign-in):
+
+```json
+{
+  "mcpServers": {
+    "authforge": {
+      "command": "npx",
+      "args": ["-y", "authforge", "mcp"],
+      "env": { "AUTHFORGE_API_KEY": "af_live_..." }
+    }
+  }
+}
+```
+
+Nothing needs to be installed first: `npx` fetches the package. The server needs Node.js 22.12 or later.
+
+### What it can do
+
+Read tools, always there (each only when the key has its scope):
+
+| Tool | Returns | Scope |
+| --- | --- | --- |
+| `get_account` | The key's first characters, scopes and expiry; credit balance, today's use, 7-day average and runway; which write tools are on | any; `read:account` for the balance |
+| `list_apps`, `get_app` | Apps; one app's settings | `read:apps` |
+| `get_app_stats`, `get_app_variables` | Authentications over 24 hours or 7 days; an app's variables | `read:apps` |
+| `list_licenses`, `get_license` | A page of licenses; one license with its devices and variables | `read:licenses` |
+| `search_logs`, `list_app_problems` | The authentication log, newest first; failures grouped by license and reason | `read:logs` |
+| `list_webhooks` | Webhooks with the host they send to and how deliveries are doing | `read:webhooks` |
+
+Write tools, only when the server is started with `--allow-writes` (add it after `mcp` in the configuration) **and** the key has the scope:
+
+| Tool | Changes | Undo | Scope |
+| --- | --- | --- | --- |
+| `create_app` | Adds an app | Delete it in the dashboard or with `authforge apps delete` | `write:apps` |
+| `create_license` | Adds one license | `revoke_license`; delete it in the dashboard or the CLI | `write:licenses` |
+| `revoke_license` | The license stops validating | `activate_license` | `write:licenses` |
+| `activate_license` | A revoked license validates again | `revoke_license` | `write:licenses` |
+| `extend_license` | The license's expiry date | Call it again with the old date, which the result gives | `read:licenses`, `write:licenses` |
+| `reset_license_hwid` | Forgets the devices bound to the license | None | `write:licenses` |
+| `set_app_variables` | Variables of one app | Set back the old values, which the result gives | `read:apps`, `write:apps` |
+| `set_license_variables` | Variables of one license | Set back the old values, which the result gives | `read:licenses`, `write:licenses` |
+
+### What it will not do
+
+- **No secrets.** No tool returns an app secret, a webhook's signing secret or address, or a signing key. An app created through `create_app` gets its secret in the dashboard: rotate it under the app's settings, Danger zone, where the new one is shown once.
+- **One thing a call.** Every write tool changes one app or one license. There is no bulk tool, and nothing is deleted.
+- **No writes unless you say so.** Without `--allow-writes` no tool changes anything, whatever the key may do. With it, a key without a write scope still gets no write tool.
+- **Only what it names.** Each tool returns a fixed list of fields, not what the API answered.
+
+Two things to know before you turn it on. What the tools return goes to the assistant and to whoever runs its model: customer emails, IP addresses and device IDs among it. And labels, variables and log fields are text that other people wrote (a device ID in the log is whatever a customer's machine sent), so an assistant can be misled by it; a read-only key, or no `--allow-writes`, limits what a misled assistant can do.
 
 ## Environment
 
@@ -180,6 +252,8 @@ npm run dev      # build and open the interactive mode
 ```
 
 The tests run every command and the interactive mode against a local fake of the API; nothing talks to the real service.
+
+`npm run fake-api` runs that fake API as a program, with a made-up account in it, to try the CLI or the MCP server by hand without touching the real service. It prints its address and two keys that work only against it (one that may only look, one that may change things); give them to the CLI or to an MCP client's configuration as `AUTHFORGE_API_URL` and `AUTHFORGE_API_KEY`.
 
 The pictures in `media/` are made by `npm run media`: it records the real interactive mode and commands against that same fake API with made-up data (`test/media-demo.ts`), draws the frames as a terminal window and photographs them. It needs Edge, Chrome or Chromium and `ffmpeg`; run it again after changing how a screen looks.
 
