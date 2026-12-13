@@ -170,7 +170,8 @@ describe("the protocol", () => {
     const stored = box.server.licenses.get(created.json().license.licenseKey);
     expect(stored?.label).toBe("two\u2028parts");
     // Shown as one line of text, and never as a raw separator on the wire.
-    expect(created.json().license.label).toBe("two parts");
+    const shown = (await client.call("get_license", { licenseKey: created.json().license.licenseKey })).json();
+    expect(shown.label).toBe("two parts");
     expect(client.lines.join("\n")).not.toMatch(/[\u2028\u2029]/);
   });
 
@@ -928,6 +929,8 @@ describe("the write tools", () => {
     const before = Date.now();
     const out = (await client.call("create_license", { appId: app.appId, expiresInDays: 30, maxHwidSlots: 3, label: "reseller-7" })).json();
     expect(out.license).toMatchObject({ appId: app.appId, status: "active", maxHwidSlots: 3, label: "reseller-7", hwidList: [] });
+    expect(Object.keys(out.license).sort()).toEqual(["appId", "createdAt", "expiresAt", "hwidList", "label", "licenseKey", "maxHwidSlots", "status"]);
+    expect(box.server.licenses.get(out.license.licenseKey)?.label).toBe("reseller-7");
     const days = (Date.parse(out.license.expiresAt) - before) / 86_400_000;
     expect(days).toBeGreaterThan(29.99);
     expect(days).toBeLessThan(30.01);

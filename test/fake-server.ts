@@ -806,7 +806,18 @@ export class FakeServer {
             createdAt: this.now().toISOString()
           })
         );
-        const answer = { licenses };
+        // The API answers with these fields of each new license and no others: no label, no email, no devices.
+        const answer = {
+          licenses: licenses.map((license) => ({
+            licenseKey: license.licenseKey,
+            appId: license.appId,
+            status: license.status,
+            expiresAt: license.expiresAt,
+            maxHwidSlots: license.maxHwidSlots,
+            ...(license.unlimitedHwidSlots === true ? { unlimitedHwidSlots: true } : {}),
+            createdAt: license.createdAt
+          }))
+        };
         if (typeof idempotencyKey === "string") {
           this.idempotent.set(idempotencyKey, answer);
         }

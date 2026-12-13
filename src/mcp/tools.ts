@@ -180,6 +180,17 @@ const LICENSE: Shape = {
 
 const LICENSE_WITH_VARIABLES: Shape = { ...LICENSE, variables };
 
+// `POST /v1/licenses` answers with these fields of a new license and no others.
+const LICENSE_CREATED: Shape = {
+  licenseKey: text(200),
+  appId: text(64),
+  status: text(32),
+  expiresAt: orNull(TIME),
+  maxHwidSlots: number,
+  unlimitedHwidSlots: boolean,
+  createdAt: orNull(TIME)
+};
+
 const LOG: Shape = {
   timestamp: TIME,
   licenseKey: orNull(text(200)),
@@ -633,7 +644,13 @@ export const TOOLS: readonly ToolDef[] = [
         ctx.signal
       );
       const rows: unknown[] = Array.isArray(created?.licenses) ? created.licenses : [];
-      return { license: shapeLicense(rows[0], LICENSE, ctx.now()) };
+      const license = pick(rows[0], LICENSE_CREATED);
+      if (typeof license.licenseKey !== "string") {
+        throw new ToolError("The API answered without a license key, so it is not known whether a license was created.", "list_licenses shows the app's licenses.");
+      }
+      // The answer does not repeat the label, and a new license has no devices yet.
+      const label = optStr(args, "label");
+      return { license: { ...license, label: label === undefined ? null : clean(label, 128), hwidList: [] } };
     }
   },
   {
