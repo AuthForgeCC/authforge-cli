@@ -106,6 +106,15 @@ function randomFrom(alphabet: string, length: number): string {
   return out;
 }
 
+/** A license expiry as the API stores it. */
+function storedExpiry(given: string | null | undefined): string | null {
+  if (given === null || given === undefined) {
+    return null;
+  }
+  const text = /^\d{4}-\d{2}-\d{2}$/.test(given) ? `${given}T00:00:00Z` : /(?:Z|[+-]\d{2}:?\d{2})$/i.test(given) ? given : `${given}Z`;
+  return new Date(text).toISOString();
+}
+
 export function newLicenseKey(): string {
   return [4, 4, 4, 4].map((n) => randomFrom(KEY_ALPHABET, n)).join("-");
 }
@@ -141,10 +150,19 @@ export class FakeServer {
   private server: Server | null = null;
   private faults: Fault[] = [];
 
-  async start(): Promise<this> {
+  /** Listens on a free port, or on `port` when one is given (to try a client by hand against a fixed address). */
+  async start(port?: number): Promise<this> {
     const server = createServer((req, res) => void this.handle(req, res));
     this.server = server;
-    this.url = await listenForFetch(server);
+    if (port === undefined) {
+      this.url = await listenForFetch(server);
+    } else {
+      await new Promise<void>((resolve, reject) => {
+        server.once("error", reject);
+        server.listen(port, "127.0.0.1", resolve);
+      });
+      this.url = `http://127.0.0.1:${port}`;
+    }
     return this;
   }
 
@@ -779,7 +797,8 @@ export class FakeServer {
         }
         const licenses = Array.from({ length: quantity }, () =>
           this.addLicense(app.appId, {
-            expiresAt: (input.expiresAt as string | null | undefined) ?? null,
+            // Stored as a full UTC time, as the API does: a bare date is 00:00 UTC, a time without an offset is UTC.
+            expiresAt: storedExpiry(input.expiresAt as string | null | undefined),
             maxHwidSlots: (input.maxHwidSlots as number | undefined) ?? 1,
             ...(input.unlimitedHwidSlots ? { unlimitedHwidSlots: true } : {}),
             label: (input.label as string | undefined) ?? null,

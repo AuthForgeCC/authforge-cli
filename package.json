@@ -20,6 +20,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run",
     "media": "node scripts/media.mjs",
+    "fake-api": "node scripts/fake-api.mjs",
     "check": "npm run typecheck && npm run test && npm run build && node scripts/smoke.mjs",
     "prepack": "npm run build"
   },
