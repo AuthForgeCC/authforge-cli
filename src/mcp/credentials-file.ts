@@ -38,19 +38,25 @@ export class CredentialsFileError extends Error {
   }
 }
 
+/** An app's public key as the API sends it, when it is one that fits on a line; otherwise null. */
+export function publicKeyIn(answer: unknown): string | null {
+  const key = answer !== null && typeof answer === "object" ? (answer as Record<string, unknown>).signingPublicKey : undefined;
+  return typeof key === "string" && PUBLIC_KEY.test(key) ? key : null;
+}
+
 /** The credentials in the answer to `POST /v1/apps`, or null when it holds no usable secret. */
 export function credentialsIn(answer: unknown): Credentials | null {
   if (answer === null || typeof answer !== "object") {
     return null;
   }
-  const { appId, appSecret, signingPublicKey } = answer as Record<string, unknown>;
+  const { appId, appSecret } = answer as Record<string, unknown>;
   if (typeof appId !== "string" || !APP_ID.test(appId) || typeof appSecret !== "string" || !APP_SECRET.test(appSecret)) {
     return null;
   }
   return {
     appId,
     appSecret,
-    publicKey: typeof signingPublicKey === "string" && PUBLIC_KEY.test(signingPublicKey) ? signingPublicKey : null
+    publicKey: publicKeyIn(answer)
   };
 }
 

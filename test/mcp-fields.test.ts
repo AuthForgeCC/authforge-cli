@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { credentialsIn, credentialsText, defaultCredentialsPath, resolveCredentialsPath } from "../src/mcp/credentials-file.js";
+import { credentialsIn, credentialsText, defaultCredentialsPath, publicKeyIn, resolveCredentialsPath } from "../src/mcp/credentials-file.js";
 import { boolean, clean, listOf, number, orNull, pick, text, textList, variables } from "../src/mcp/fields.js";
 import { checkInput, type InputSchema } from "../src/mcp/input.js";
 
@@ -131,6 +131,14 @@ describe("a credentials file", () => {
   it("takes the app ID, the secret and the public key from the API's answer", () => {
     expect(credentialsIn(answer)).toEqual({ appId: answer.appId, appSecret: answer.appSecret, publicKey: answer.signingPublicKey });
     expect(credentialsIn({ ...answer, signingPublicKey: "-----BEGIN\nKEY" })?.publicKey).toBeNull();
+  });
+
+  it("takes a public key only in the form the API sends it", () => {
+    expect(publicKeyIn(answer)).toBe(answer.signingPublicKey);
+    for (const signingPublicKey of ["short", "two words here and more", "line\nbreak-line-break-line", 5, null, undefined]) {
+      expect(publicKeyIn({ ...answer, signingPublicKey })).toBeNull();
+    }
+    expect(publicKeyIn(null)).toBeNull();
   });
 
   it("takes nothing that could start a second line or a second value", () => {

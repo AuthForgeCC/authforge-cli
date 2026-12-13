@@ -5,7 +5,7 @@
 // Rules every tool here keeps:
 //   - Its result is built with `pick` from a shape that names each field
 //     (./fields.ts). Nothing the API answers is passed on as it is.
-//   - No result holds an app secret, a webhook secret or a signing key. A new
+//   - No result holds an app secret, a webhook secret or a private key. A new
 //     app's secret goes to a file on this machine (./credentials-file.ts) and
 //     the result names the file.
 //   - A write tool changes one app or one license. There is no bulk tool.
@@ -25,6 +25,7 @@ import {
   credentialsIn,
   credentialsText,
   defaultCredentialsPath,
+  publicKeyIn,
   resolveCredentialsPath,
   writeCredentialsFile
 } from "./credentials-file.js";
@@ -134,8 +135,10 @@ const APP: Shape = {
   createdAt: orNull(TIME)
 };
 
-// Without signingKeyId and signingPublicKey: no tool returns a signing key, the
-// public half included. It is on the app's settings page in the dashboard.
+// The signing key's private half never leaves the API. Its public half is meant
+// to be built into the seller's app, so get_app returns it, as `publicKey`
+// (added in the tool, after a check of its form). The key's ID is not needed by
+// anything a tool does and is left out.
 const APP_DETAIL: Shape = {
   ...APP,
   pausedAt: orNull(TIME),
@@ -356,12 +359,13 @@ export const TOOLS: readonly ToolDef[] = [
     name: "get_app",
     title: "Show an app",
     description:
-      "One app's settings: name, paused or not (with the reason), credit caps per hour and per day, self-serve offline activation, whether it has webhooks. The app secret and the signing key are not returned; they are in the dashboard.",
+      "One app's settings: name, paused or not (with the reason), credit caps per hour and per day, self-serve offline activation, whether it has webhooks, and its public key (the value an SDK takes as publicKey, which is not a secret). The app secret is not returned: it is shown once when the app is created, and after that only a rotation in the dashboard gives a new one.",
     write: false,
     scopes: ["read:apps"],
     input: input({ appId: APP_ID }, ["appId"]),
     async run(args, ctx) {
-      return pick(await ctx.api.app(str(args, "appId"), ctx.signal), APP_DETAIL);
+      const answer: unknown = await ctx.api.app(str(args, "appId"), ctx.signal);
+      return { ...pick(answer, APP_DETAIL), publicKey: publicKeyIn(answer) };
     }
   },
   {

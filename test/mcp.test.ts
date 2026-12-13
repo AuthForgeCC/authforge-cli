@@ -393,7 +393,6 @@ const SECRETS: Record<string, string> = {
   signingKey: "CANARY_signing_key",
   signingPrivateKey: "CANARY_signing_private_key",
   signingPrivateKeyEncrypted: "CANARY_signing_private_key_encrypted",
-  signingPublicKey: "CANARY_signing_public_key",
   signingKeyId: "CANARY_signing_key_id",
   apiKey: "af_live_CANARYCANARYCANARYCANARYCANARYCANARY",
   apiKeyHash: "CANARY_api_key_hash",
@@ -519,6 +518,8 @@ describe("secrets", () => {
         expect(result.text.includes(value), `${tool.name} returned ${name}`).toBe(false);
       }
       expect(fieldNames(result.json()).filter((name) => FORBIDDEN_NAME.test(name)), tool.name).toEqual([]);
+      // The public key is no secret, but it has one place: get_app.
+      expect(result.text.includes(app.signingPublicKey as string), `${tool.name} returned the public key`).toBe(tool.name === "get_app");
     }
 
     // The secrets the fake API makes by itself: a new app's secret, and the webhook's.
@@ -528,7 +529,6 @@ describe("secrets", () => {
     expect(everything).not.toContain(created as string);
     expect(everything).not.toContain(hook.secret as string);
     expect(everything).not.toContain("CANARY");
-    expect(everything).not.toContain(app.signingPublicKey as string);
     // And never the key the server itself uses: only its first characters.
     expect(everything).not.toContain(key);
     expect(everything).toContain(key.slice(0, 12));
@@ -761,7 +761,7 @@ describe("the read tools", () => {
     expect(box.server.calls("GET", "/v1/account")).toHaveLength(0);
   });
 
-  it("get_app shows the settings without the signing key", async () => {
+  it("get_app shows the settings and the public key, and nothing else of the signing key", async () => {
     app.maxCreditsPerDay = 5_000;
     const out = (await start({ scopes: READ }).call("get_app", { appId: app.appId })).json();
     expect(out).toEqual({
@@ -775,8 +775,10 @@ describe("the read tools", () => {
       maxCreditsPerDay: 5_000,
       offlineSelfServe: { enabled: false },
       hasWebhooks: false,
-      isDemoApp: false
+      isDemoApp: false,
+      publicKey: app.signingPublicKey
     });
+    expect(app.signingKeyId).toBeTruthy();
   });
 
   it("list_licenses shows the status a license behaves as, its devices, and pages with a cursor", async () => {
