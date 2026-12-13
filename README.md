@@ -188,7 +188,7 @@ Write tools, only when the server is started with `--allow-writes` (add it after
 
 | Tool | Changes | Undo | Scope |
 | --- | --- | --- | --- |
-| `create_app` | Adds an app | Delete it in the dashboard or with `authforge apps delete` | `write:apps` |
+| `create_app` | Adds an app, and creates one file on your machine with its app ID, app secret and public key | Delete the app in the dashboard or with `authforge apps delete`; delete the file by hand | `write:apps` |
 | `create_license` | Adds one license | `revoke_license`; delete it in the dashboard or the CLI | `write:licenses` |
 | `revoke_license` | The license stops validating | `activate_license` | `write:licenses` |
 | `activate_license` | A revoked license validates again | `revoke_license` | `write:licenses` |
@@ -199,7 +199,8 @@ Write tools, only when the server is started with `--allow-writes` (add it after
 
 ### What it will not do
 
-- **No secrets.** No tool returns an app secret, a webhook's signing secret or address, or a signing key. An app created through `create_app` gets its secret in the dashboard: rotate it under the app's settings, Danger zone, where the new one is shown once.
+- **No secrets.** No tool returns an app secret, a webhook's signing secret or address, or a signing key. The assistant never sees them.
+- **A new app's secret goes to a file, not to the assistant.** `create_app` writes the app ID, the app secret and the public key to a new file on your machine, as `AUTHFORGE_APP_ID`, `AUTHFORGE_APP_SECRET` and `AUTHFORGE_PUBLIC_KEY` lines, and tells the assistant only where the file is. The assistant can name the place (say, `.env.authforge` in your project); otherwise the file goes to `app-credentials` in the CLI's own folder. An existing file is never overwritten. Keep the file out of version control. If it cannot be written, the result says how to get a secret in the dashboard instead: rotate it under the app's settings, Danger zone.
 - **One thing a call.** Every write tool changes one app or one license. There is no bulk tool, and nothing is deleted.
 - **No writes unless you say so.** Without `--allow-writes` no tool changes anything, whatever the key may do. With it, a key without a write scope still gets no write tool.
 - **Only what it names.** Each tool returns a fixed list of fields, not what the API answered.

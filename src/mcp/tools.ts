@@ -5,7 +5,9 @@
 // Rules every tool here keeps:
 //   - Its result is built with `pick` from a shape that names each field
 //     (./fields.ts). Nothing the API answers is passed on as it is.
-//   - No result holds an app secret, a webhook secret or a signing key.
+//   - No result holds an app secret, a webhook secret or a signing key. A new
+//     app's secret goes to a file on this machine (./credentials-file.ts) and
+//     the result names the file.
 //   - A write tool changes one app or one license. There is no bulk tool.
 //   - A write tool's description says what it changes and whether that can be
 //     undone.
@@ -16,6 +18,16 @@ import { boundDevices, effectiveStatus, type KeyInfo, type License } from "../ap
 import { DASHBOARD_URL } from "../core/config.js";
 import { parseExpiryInput } from "../core/time.js";
 import { checkVariables } from "../core/vars.js";
+import {
+  checkCredentialsPath,
+  CREDENTIAL_NAMES,
+  CredentialsFileError,
+  credentialsIn,
+  credentialsText,
+  defaultCredentialsPath,
+  resolveCredentialsPath,
+  writeCredentialsFile
+} from "./credentials-file.js";
 import { boolean, clean, listOf, number, orNull, pick, text, textList, variables, type Shape } from "./fields.js";
 import type { InputSchema, Property } from "./input.js";
 
@@ -48,6 +60,8 @@ export interface ToolContext {
   /** What `GET /v1/api-key` said about the key in use. */
   keyInfo: KeyInfo;
   writes: WriteStatus;
+  /** This machine: where a relative path starts, and the folder for credentials files nobody named a place for. */
+  local: { cwd: string; credentialsDir: string };
 }
 
 export interface ToolDef {
@@ -498,18 +512,66 @@ export const TOOLS: readonly ToolDef[] = [
     name: "create_app",
     title: "Create an app",
     description:
-      "Creates one new app in the account. Changes: adds the app, with a new app secret and signing key. The secret is not returned here; the owner gets one in the dashboard. Undo: not from here; the app can be deleted in the dashboard or with `authforge apps delete`. At most 20 apps an hour.",
+      "Creates one new app in the account, and saves what its software needs (app ID, app secret, public key) to a new file on this machine, as AUTHFORGE_APP_ID, AUTHFORGE_APP_SECRET and AUTHFORGE_PUBLIC_KEY lines. Changes: adds the app, and creates that one file; an existing file is never overwritten. The secret is not returned and cannot be read again later: do not read the file into the conversation, point the app's software at it or tell the user where it is. Give credentialsFile to choose the place (for example .env.authforge in the user's project, kept out of version control); without it the file goes to the AuthForge CLI's own folder. Undo: not from here; the app can be deleted in the dashboard or with `authforge apps delete`, and the file can be deleted by hand. At most 20 apps an hour.",
     write: true,
     destructive: false,
     idempotent: false,
     scopes: ["write:apps"],
-    input: input({ name: { type: "string", description: "The app's name.", minLength: 1, maxLength: 128 } }, ["name"]),
+    input: input(
+      {
+        name: { type: "string", description: "The app's name.", minLength: 1, maxLength: 128 },
+        credentialsFile: {
+          type: "string",
+          description:
+            "Where to create the file with the app ID, app secret and public key: an absolute path, or one relative to the folder this server runs in. The folder must exist and the file must not. Optional.",
+          minLength: 1,
+          maxLength: 1_024
+        }
+      },
+      ["name"]
+    ),
     async run(args, ctx) {
-      // The answer holds the app secret, shown once. It stops here.
-      const created = pick(await ctx.api.createApp(str(args, "name"), ctx.signal), APP);
+      const given = optStr(args, "credentialsFile");
+      const named = given === undefined ? null : resolveCredentialsPath(given, ctx.local.cwd);
+      if (named !== null) {
+        // Before the app exists: a place that cannot be written is the caller's to fix first.
+        try {
+          await checkCredentialsPath(named);
+        } catch (error) {
+          if (error instanceof CredentialsFileError) {
+            throw new ToolError(`${error.message} No app was created.`, "Give a credentialsFile that does not exist yet, in a folder that does, or leave it out.");
+          }
+          throw error;
+        }
+      }
+      // The answer holds the app secret, shown once. It goes to the file and nowhere else.
+      const answer: unknown = await ctx.api.createApp(str(args, "name"), ctx.signal);
+      const created = pick(answer, APP);
+      const rotate = `${DASHBOARD_URL}/apps/${String(created.appId ?? "")}/settings/danger`;
+      const credentials = credentialsIn(answer);
+      let problem = "The API's answer held no app secret in the expected form.";
+      if (credentials !== null) {
+        const file = named ?? defaultCredentialsPath(ctx.local.credentialsDir, credentials.appId);
+        try {
+          await writeCredentialsFile(file, credentialsText(credentials, str(args, "name"), ctx.now()), { makeFolder: named === null });
+          return {
+            ...created,
+            credentialsFile: file,
+            credentialsFileHolds: CREDENTIAL_NAMES.filter((name) => name !== "AUTHFORGE_PUBLIC_KEY" || credentials.publicKey !== null),
+            note: "The app's credentials were written to credentialsFile and are not shown here. Do not read that file into the conversation: point the app's software at it, or tell the user where it is. The app secret cannot be read again from AuthForge. Keep the file out of version control."
+          };
+        } catch (error) {
+          if (!(error instanceof CredentialsFileError)) {
+            throw error;
+          }
+          problem = error.message;
+        }
+      }
+      // The app exists, but its first secret could not be kept. The way to one is a rotation.
       return {
         ...created,
-        note: `The app secret and the signing key are not returned by this tool. The app's first secret was shown to nobody, so to get one, rotate it in the dashboard: ${DASHBOARD_URL}/apps/${String(created.appId ?? "")}/settings/danger. The new secret is shown there once. The signing public key is on the app's settings page.`
+        credentialsFile: null,
+        note: `The app was created, but its credentials were not saved: ${problem} The app secret is not returned by this tool, and this first one is now lost. To get one, the user rotates it in the dashboard: ${rotate}. The new secret is shown there once. The public key is on the app's settings page.`
       };
     }
   },

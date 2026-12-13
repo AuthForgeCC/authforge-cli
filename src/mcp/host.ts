@@ -7,6 +7,7 @@
 // again in the same way before anything is sent, so a tool that is not offered
 // cannot be called by name either.
 
+import path from "node:path";
 import { ApiError } from "../api/client.js";
 import type { KeyInfo } from "../api/types.js";
 import { explainApiError, missingScopes, scopePreflightError } from "../core/api-errors.js";
@@ -40,12 +41,17 @@ export class ToolHost {
   private readonly services: Services;
   private readonly tools: readonly ToolDef[];
   private readonly log: (text: string) => void;
+  private readonly cwd: string;
   private keyInfo: KeyInfo | null = null;
   private lookup: Promise<KeyInfo> | null = null;
 
-  constructor(services: Services, options: { allowWrites: boolean; tools?: readonly ToolDef[]; log?: (text: string) => void }) {
+  constructor(
+    services: Services,
+    options: { allowWrites: boolean; tools?: readonly ToolDef[]; log?: (text: string) => void; cwd?: string }
+  ) {
     this.services = services;
     this.log = options.log ?? (() => {});
+    this.cwd = options.cwd ?? process.cwd();
     this.allowWrites = options.allowWrites;
     this.tools = options.tools ?? TOOLS;
   }
@@ -161,7 +167,8 @@ export class ToolHost {
         signal,
         now: this.services.now,
         keyInfo: info,
-        writes: this.writeStatus(held)
+        writes: this.writeStatus(held),
+        local: { cwd: this.cwd, credentialsDir: path.join(this.services.config.dir, "app-credentials") }
       });
       return { ok: true, value };
     } catch (error) {

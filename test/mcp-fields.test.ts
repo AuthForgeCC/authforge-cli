@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { credentialsIn, credentialsText, defaultCredentialsPath, resolveCredentialsPath } from "../src/mcp/credentials-file.js";
 import { boolean, clean, listOf, number, orNull, pick, text, textList, variables } from "../src/mcp/fields.js";
 import { checkInput, type InputSchema } from "../src/mcp/input.js";
 
@@ -121,5 +122,42 @@ describe("checkInput", () => {
   it("does not take a name from the prototype for an argument", () => {
     expect(problem({ id: "a", constructor: 1 })).toContain('Unknown argument "constructor"');
     expect(problem(JSON.parse('{"id":"a","__proto__":{"x":1}}'))).toContain('Unknown argument "__proto__"');
+  });
+});
+
+describe("a credentials file", () => {
+  const answer = { appId: "7c1d0a52-3b9e-4f60-9a1c-2d5e8f7a6b40", appSecret: "0f8fad5b-d9cb-469f-a165-70867728950e", signingPublicKey: "MCowBQYDK2VwAyEAabc+/=" };
+
+  it("takes the app ID, the secret and the public key from the API's answer", () => {
+    expect(credentialsIn(answer)).toEqual({ appId: answer.appId, appSecret: answer.appSecret, publicKey: answer.signingPublicKey });
+    expect(credentialsIn({ ...answer, signingPublicKey: "-----BEGIN\nKEY" })?.publicKey).toBeNull();
+  });
+
+  it("takes nothing that could start a second line or a second value", () => {
+    for (const appSecret of ["short", "0f8fad5b-d9cb-469f-a165\nEVIL=1", "0f8fad5b d9cb 469f a165", "0f8fad5b-d9cb-469f-a165=x", "", 5, null, undefined]) {
+      expect(credentialsIn({ ...answer, appSecret })).toBeNull();
+    }
+    expect(credentialsIn({ ...answer, appId: "../../etc" })).toBeNull();
+    expect(credentialsIn(null)).toBeNull();
+    expect(credentialsIn("text")).toBeNull();
+  });
+
+  it("is three lines under a comment, with the app's name on one line", () => {
+    const text = credentialsText(credentialsIn(answer)!, 'My "app"\nAUTHFORGE_APP_SECRET=fake', new Date("2026-12-13T00:00:00Z"));
+    const lines = text.split("\n");
+    expect(lines.filter((line) => !line.startsWith("#"))).toEqual([
+      `AUTHFORGE_APP_ID=${answer.appId}`,
+      `AUTHFORGE_APP_SECRET=${answer.appSecret}`,
+      `AUTHFORGE_PUBLIC_KEY=${answer.signingPublicKey}`,
+      ""
+    ]);
+    expect(lines[0]).toContain('My "app" AUTHFORGE_APP_SECRET=fake');
+    expect(credentialsText({ ...credentialsIn(answer)!, publicKey: null }, "x", new Date(0))).not.toContain("AUTHFORGE_PUBLIC_KEY");
+  });
+
+  it("is named after the app, and a path the caller gives starts at the server's folder", () => {
+    expect(defaultCredentialsPath("/home/u/.config/authforge/app-credentials", answer.appId)).toMatch(/app-credentials[\\/]7c1d0a52-3b9e-4f60-9a1c-2d5e8f7a6b40\.env$/);
+    expect(defaultCredentialsPath("/x", "../escape")).toMatch(/[\\/]app\.env$/);
+    expect(resolveCredentialsPath(".env.authforge", process.cwd())).toBe(resolveCredentialsPath(`${process.cwd()}/.env.authforge`, "/elsewhere"));
   });
 });

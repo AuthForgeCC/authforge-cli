@@ -1,3 +1,5 @@
+import { readFile, stat, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Services } from "../src/core/services.js";
 import { ToolHost } from "../src/mcp/host.js";
@@ -555,15 +557,128 @@ describe("secrets", () => {
     expect(client.lines.join("\n")).not.toContain("the-token-in-the-path");
   });
 
-  it("creates an app without returning its secret, and says where the owner gets one", async () => {
-    const client = start({ scopes: ALL, args: ["--allow-writes"] });
+});
+
+/** A fetch that answers as the API does and keeps what it answered. */
+function recordingFetch(seen: string[]): typeof fetch {
+  return async (input, init) => {
+    const response = await fetch(input, init);
+    const body = await response.text();
+    seen.push(body);
+    const headers = new Headers(response.headers);
+    headers.delete("content-length");
+    return new Response(body === "" ? null : body, { status: response.status, headers });
+  };
+}
+
+describe("a new app's credentials", () => {
+  const secretSent = (seen: string[]): string => {
+    const found = seen.map((body) => /"appSecret":"(afs_[0-9a-f]+)"/.exec(body)?.[1]).find((value) => value !== undefined);
+    expect(found).toBeDefined();
+    return found as string;
+  };
+
+  it("go to a file of the CLI's own when no place is named, and the result names the file, not the secret", async () => {
+    const seen: string[] = [];
+    const client = start({ scopes: ALL, args: ["--allow-writes"], fetch: recordingFetch(seen) });
     const out = (await client.call("create_app", { name: "Editor" })).json();
-    expect(Object.keys(out).sort()).toEqual(["appId", "createdAt", "name", "note", "paused"]);
+    expect(Object.keys(out).sort()).toEqual(["appId", "createdAt", "credentialsFile", "credentialsFileHolds", "name", "note", "paused"]);
     expect(out.name).toBe("Editor");
     expect(box.server.apps.has(out.appId)).toBe(true);
-    expect(out.note).toContain("not returned");
+    expect(out.credentialsFile).toBe(join(box.dir, "app-credentials", `${out.appId}.env`));
+    expect(out.credentialsFileHolds).toEqual(["AUTHFORGE_APP_ID", "AUTHFORGE_APP_SECRET", "AUTHFORGE_PUBLIC_KEY"]);
+    expect(out.note).toContain("Do not read that file");
+
+    const secret = secretSent(seen);
+    const text = await readFile(out.credentialsFile, "utf8");
+    expect(text.split("\n").filter((line) => !line.startsWith("#"))).toEqual([
+      `AUTHFORGE_APP_ID=${out.appId}`,
+      `AUTHFORGE_APP_SECRET=${secret}`,
+      `AUTHFORGE_PUBLIC_KEY=${box.server.apps.get(out.appId)?.signingPublicKey}`,
+      ""
+    ]);
+    expect(text).toContain('# AuthForge app "Editor"');
+    // The secret is in the file and nowhere a client or its log can see it.
+    expect([...client.lines, client.stderr.text].join("\n")).not.toContain(secret);
+    if (process.platform !== "win32") {
+      expect((await stat(out.credentialsFile)).mode & 0o777).toBe(0o600);
+    }
+  });
+
+  it("go to the file the caller names", async () => {
+    const seen: string[] = [];
+    const client = start({ scopes: ALL, args: ["--allow-writes"], fetch: recordingFetch(seen) });
+    const file = join(box.dir, "project.env");
+    const out = (await client.call("create_app", { name: "Editor", credentialsFile: file })).json();
+    expect(out.credentialsFile).toBe(file);
+    expect(await readFile(file, "utf8")).toContain(`AUTHFORGE_APP_SECRET=${secretSent(seen)}\n`);
+    expect(client.lines.join("\n")).not.toContain(secretSent(seen));
+  });
+
+  it("never overwrite a file: a name that is taken is refused before any app is created", async () => {
+    const client = start({ scopes: ALL, args: ["--allow-writes"] });
+    const file = join(box.dir, "existing.env");
+    await writeFile(file, "KEEP=this\n");
+    const taken = await client.call("create_app", { name: "Editor", credentialsFile: file });
+    expect(taken.isError).toBe(true);
+    expect(taken.text).toContain("already exists");
+    expect(taken.text).toContain("No app was created");
+    const nowhere = await client.call("create_app", { name: "Editor", credentialsFile: join(box.dir, "no-such-folder", "app.env") });
+    expect(nowhere.isError).toBe(true);
+    expect(nowhere.text).toContain("its folder does not exist");
+    expect(nowhere.text).toContain("No app was created");
+    expect(await readFile(file, "utf8")).toBe("KEEP=this\n");
+    expect(writesSeen()).toEqual([]);
+    expect(box.server.apps.size).toBe(1);
+  });
+
+  it("when the file cannot be written, the app is reported with the way to a new secret, and still no secret", async () => {
+    // The CLI's folder for these files is not a folder here, so nothing can be created in it.
+    await writeFile(join(box.dir, "app-credentials"), "in the way");
+    const seen: string[] = [];
+    const client = start({ scopes: ALL, args: ["--allow-writes"], fetch: recordingFetch(seen) });
+    const result = await client.call("create_app", { name: "Editor" });
+    expect(result.isError).toBe(false);
+    const out = result.json();
+    expect(box.server.apps.has(out.appId)).toBe(true);
+    expect(out.credentialsFile).toBeNull();
+    expect(out.credentialsFileHolds).toBeUndefined();
+    expect(out.note).toContain("were not saved");
     expect(out.note).toContain(`https://app.authforge.cc/apps/${out.appId}/settings/danger`);
-    expect(client.lines.join("\n")).not.toMatch(/afs_[0-9a-f]{8}/);
+    expect([...client.lines, client.stderr.text].join("\n")).not.toContain(secretSent(seen));
+    expect(await readFile(join(box.dir, "app-credentials"), "utf8")).toBe("in the way");
+  });
+
+  it("are not written when the API's answer holds no secret that fits on a line", async () => {
+    const client = start({
+      scopes: ALL,
+      args: ["--allow-writes"],
+      fetch: async (input, init) => {
+        const response = await fetch(input, init);
+        const body = await response.text();
+        const changed = body.replace(/"appSecret":"afs_[0-9a-f]+"/, '"appSecret":"two\\nLINES=1"');
+        const headers = new Headers(response.headers);
+        headers.delete("content-length");
+        return new Response(changed === "" ? null : changed, { status: response.status, headers });
+      }
+    });
+    const file = join(box.dir, "odd.env");
+    const out = (await client.call("create_app", { name: "Editor", credentialsFile: file })).json();
+    expect(out.credentialsFile).toBeNull();
+    expect(out.note).toContain("no app secret in the expected form");
+    await expect(stat(file)).rejects.toThrow();
+    expect(client.lines.join("\n")).not.toContain("LINES=1");
+  });
+
+  it("are not written by a read-only key or without --allow-writes: no app, no file", async () => {
+    const file = join(box.dir, "refused.env");
+    for (const options of [{ scopes: READ, args: ["--allow-writes"] }, { scopes: ALL }]) {
+      const result = await start(options).call("create_app", { name: "Editor", credentialsFile: file });
+      expect(result.isError).toBe(true);
+    }
+    await expect(stat(file)).rejects.toThrow();
+    await expect(stat(join(box.dir, "app-credentials"))).rejects.toThrow();
+    expect(writesSeen()).toEqual([]);
   });
 });
 
@@ -784,6 +899,7 @@ describe("a failure nobody foresaw", () => {
     const services = {
       signal: new AbortController().signal,
       now: () => new Date(),
+      config: { dir: box.dir },
       session: async () => ({ source: "env", key: "k", meta: null }),
       api: async () => ({ keyInfo: async () => ({ key: { scopes: ["write:apps"] }, account: {} }) })
     } as unknown as Services;
