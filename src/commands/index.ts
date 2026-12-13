@@ -674,7 +674,7 @@ export const COMMANDS: readonly Command[] = [
     path: ["mcp"],
     summary: "Run the MCP server, so an AI assistant can work with your apps and licenses",
     description:
-      "Starts a Model Context Protocol server on standard input and output, for an MCP client (Claude Code, Claude Desktop, an editor) to start. It gives the client tools for this account: apps, licenses, the authentication log, webhooks and the credit balance. It uses the key from `authforge login`, or AUTHFORGE_API_KEY.\n\nRead tools only, unless --allow-writes is given. That adds the tools that change something (create an app, create a license, revoke, reactivate and extend a license, reset its devices, change variables), and of those only the ones the key's scopes cover. Each changes one app or one license; there is no bulk tool, and nothing is deleted. No tool returns an app secret or a webhook secret: a new app's secret is written to a file on this machine, and the client is told only where the file is.\n\nThe client's configuration is the command `npx` with the arguments `-y authforge mcp`; nothing needs to be installed first. Standard output carries protocol messages and nothing else; notices go to standard error.",
+      "Starts a Model Context Protocol server on standard input and output, for an MCP client (Claude Code, Claude Desktop, an editor) to start. It gives the client tools for this account: apps, licenses, the authentication log, webhooks and the credit balance. It uses the key from `authforge login`, or AUTHFORGE_API_KEY.\n\nRead tools only, unless --allow-writes is given. That adds the tools that change something (create an app, create a license, revoke, reactivate and extend a license, reset its devices, change variables), and of those only the ones the key's scopes cover. Each changes one app or one license; there is no bulk tool, and nothing is deleted. No tool returns an app secret or a webhook secret: a new app's secret is written to a file on this machine, and the client is told only where the file is.\n\nThe client's configuration is the command `npx` with the arguments `-y authforge@latest mcp`; nothing needs to be installed first. Without `@latest`, npx runs an `authforge` installed globally, and one older than 2.2.0 has no mcp command. Standard output carries protocol messages and nothing else; notices go to standard error.\n\nSetup for Claude Code, Claude Desktop and other clients, and every tool: https://docs.authforge.cc/mcp-server",
     flags: {
       "allow-writes": {
         type: "boolean",
@@ -682,8 +682,8 @@ export const COMMANDS: readonly Command[] = [
       }
     },
     examples: [
-      ["claude mcp add --transport stdio authforge -- npx -y authforge mcp", "Add it to Claude Code, read-only"],
-      ["claude mcp add --transport stdio authforge -- npx -y authforge mcp --allow-writes", "With the write tools"],
+      ["claude mcp add --transport stdio authforge -- npx -y authforge@latest mcp", "Add it to Claude Code, read-only"],
+      ["claude mcp add --transport stdio authforge -- npx -y authforge@latest mcp --allow-writes", "With the write tools"],
       ["authforge login --scopes read", "A key that can only look, for the server to use"]
     ],
     load: mcp("serveMcp")

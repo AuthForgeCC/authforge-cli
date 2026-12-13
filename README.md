@@ -142,7 +142,7 @@ What scripts can rely on:
 Give it a key first. Either sign in once, best with a key that can only look:
 
 ```sh
-npx authforge login --scopes read
+npx -y authforge@latest login --scopes read
 ```
 
 or create a key in the [dashboard](https://app.authforge.cc/api-keys) and pass it as `AUTHFORGE_API_KEY` in the configuration below.
@@ -150,26 +150,28 @@ or create a key in the [dashboard](https://app.authforge.cc/api-keys) and pass i
 **Claude Code:**
 
 ```sh
-claude mcp add --transport stdio authforge -- npx -y authforge mcp
+claude mcp add --transport stdio authforge -- npx -y authforge@latest mcp
 ```
 
-With a key from the dashboard instead of a sign-in: `claude mcp add --transport stdio --env AUTHFORGE_API_KEY=af_live_... authforge -- npx -y authforge mcp`.
+With a key from the dashboard instead of a sign-in, put `--env` first: `claude mcp add --env AUTHFORGE_API_KEY=af_live_... --transport stdio authforge -- npx -y authforge@latest mcp`. (`--env` takes several values, so the server's name must not come straight after it.)
 
-**Claude Desktop** and other clients that take a JSON configuration (`claude_desktop_config.json`; leave `env` out to use the sign-in):
+**Claude Desktop** and other clients that take a JSON configuration (in Claude Desktop: Settings, Developer, Edit Config; leave `env` out to use the sign-in):
 
 ```json
 {
   "mcpServers": {
     "authforge": {
       "command": "npx",
-      "args": ["-y", "authforge", "mcp"],
+      "args": ["-y", "authforge@latest", "mcp"],
       "env": { "AUTHFORGE_API_KEY": "af_live_..." }
     }
   }
 }
 ```
 
-Nothing needs to be installed first: `npx` fetches the package. The server needs Node.js 22.12 or later.
+Nothing needs to be installed first: `npx` fetches the package. The server needs Node.js 22.12 or later. Keep `@latest`: without it, `npx` runs an `authforge` that is installed globally, and one older than 2.2.0 has no `mcp` command.
+
+Setup in more detail, every tool, and troubleshooting: [docs.authforge.cc/mcp-server](https://docs.authforge.cc/mcp-server).
 
 ### What it can do
 
@@ -241,6 +243,7 @@ Errors say what happened and what to do next. The common ones:
 ## Documentation
 
 - This CLI: [docs.authforge.cc/cli](https://docs.authforge.cc/cli)
+- Its MCP server: [docs.authforge.cc/mcp-server](https://docs.authforge.cc/mcp-server)
 - The API it talks to: [docs.authforge.cc](https://docs.authforge.cc)
 - Protecting your own software with AuthForge is the job of the SDKs, for example [`@authforgecc/sdk`](https://www.npmjs.com/package/@authforgecc/sdk) for Node.js. This package is the management tool, not an SDK.
 
