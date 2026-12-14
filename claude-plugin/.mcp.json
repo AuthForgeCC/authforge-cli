@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "authforge": {
+      "command": "npx",
+      "args": ["-y", "authforge@2.2.1", "mcp"],
+      "env": {
+        "AUTHFORGE_API_KEY": "${user_config.api_key}"
+      }
+    }
+  }
+}

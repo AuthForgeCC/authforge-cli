@@ -1,0 +1,33 @@
+{
+  "name": "authforge",
+  "displayName": "AuthForge",
+  "version": "2.2.1",
+  "description": "Look at your AuthForge apps, license keys, authentication log, webhooks and credit balance from Claude, through the authforge MCP server. Read-only.",
+  "author": {
+    "name": "AuthForge",
+    "email": "support@authforge.cc",
+    "url": "https://authforge.cc"
+  },
+  "homepage": "https://docs.authforge.cc/mcp-server",
+  "repository": "https://github.com/AuthForgeCC/authforge-cli",
+  "license": "MIT",
+  "keywords": ["authforge", "licensing", "license-keys", "software-licensing", "mcp"],
+  "icon": "./logo.png",
+  "documentationUrl": "https://docs.authforge.cc/mcp-server",
+  "supportUrl": "https://authforge.cc/about/#contact",
+  "privacyPolicyUrl": "https://authforge.cc/legal/privacy/",
+  "termsOfServiceUrl": "https://authforge.cc/legal/tos/",
+  "network": {
+    "hosts": ["api.authforge.cc", "registry.npmjs.org"]
+  },
+  "userConfig": {
+    "api_key": {
+      "type": "string",
+      "title": "AuthForge API key (optional)",
+      "description": "A key from the API Keys page of app.authforge.cc, best one with read scopes only. Leave it empty to use the key saved by `npx -y authforge@latest login --scopes read`.",
+      "sensitive": true,
+      "required": false,
+      "default": ""
+    }
+  }
+}

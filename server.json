@@ -1,0 +1,46 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "cc.authforge/mcp",
+  "title": "AuthForge",
+  "description": "Read and manage AuthForge apps, license keys and the authentication log. Read-only by default.",
+  "version": "2.2.1",
+  "websiteUrl": "https://docs.authforge.cc/mcp-server",
+  "repository": {
+    "url": "https://github.com/AuthForgeCC/authforge-cli",
+    "source": "github"
+  },
+  "icons": [
+    {
+      "src": "https://authforge.cc/logo.png",
+      "mimeType": "image/png",
+      "sizes": ["512x512"]
+    }
+  ],
+  "packages": [
+    {
+      "registryType": "npm",
+      "registryBaseUrl": "https://registry.npmjs.org",
+      "identifier": "authforge",
+      "version": "2.2.1",
+      "runtimeHint": "npx",
+      "transport": {
+        "type": "stdio"
+      },
+      "packageArguments": [
+        {
+          "type": "positional",
+          "value": "mcp"
+        }
+      ],
+      "environmentVariables": [
+        {
+          "name": "AUTHFORGE_API_KEY",
+          "description": "An AuthForge API key from the dashboard's API Keys page, best one with read scopes only. Leave it empty to use the key saved by `npx -y authforge@latest login`.",
+          "isRequired": false,
+          "isSecret": true,
+          "format": "string"
+        }
+      ]
+    }
+  ]
+}

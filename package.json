@@ -1,5 +1,6 @@
 {
   "name": "authforge",
+  "mcpName": "cc.authforge/mcp",
   "version": "2.2.1",
   "description": "The AuthForge command line: manage apps, licenses, webhooks and logs from a terminal or CI",
   "type": "module",
@@ -42,7 +43,10 @@
     "license",
     "licensing",
     "license-keys",
-    "hwid"
+    "hwid",
+    "mcp",
+    "mcp-server",
+    "model-context-protocol"
   ],
   "optionalDependencies": {
     "@napi-rs/keyring": "^2.1.2"
