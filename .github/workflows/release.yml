@@ -4,6 +4,7 @@ name: Release
 # Node SDK's release: no npm token is stored; npm trusts this workflow in this
 # repository (a "trusted publisher", set once in the package's settings on
 # npmjs.com) and the job proves who it is with a short-lived OIDC token.
+# After npm, a second job lists the same version in the MCP Registry.
 on:
   push:
     tags: ["v*"]
@@ -64,3 +65,110 @@ jobs:
             exit 1
           fi
           npm publish --provenance --access public
+
+  # Lists the version just published in the MCP Registry
+  # (registry.modelcontextprotocol.io) as cc.authforge/mcp, from server.json.
+  # A separate job that starts only after the npm job has succeeded, so nothing
+  # here can stop or slow the npm release; if it fails, the package is still
+  # published and this job can be re-run on its own. The registry accepts the
+  # name on a signature made with the Ed25519 key in the MCP_PRIVATE_KEY secret,
+  # whose public half is in a TXT record on authforge.cc. Without the secret the
+  # job does nothing and says so.
+  mcp-registry:
+    needs: build-and-publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # No id-token: the registry is signed in to with the DNS key, not with OIDC.
+    permissions:
+      contents: read
+    env:
+      # A fixed mcp-publisher, not latest: raise both lines on purpose, from
+      # https://github.com/modelcontextprotocol/registry/releases. The SHA-256 is
+      # that of the release's mcp-publisher_linux_amd64.tar.gz.
+      MCP_PUBLISHER_VERSION: v1.8.31
+      MCP_PUBLISHER_SHA256: ad97f2a32da996c6844e8c3d2b93973a6b1970cb5353cf902c94f7283877c88f
+    steps:
+      # A secret cannot be tested in a job's `if`, so this step looks at it and
+      # the steps after it run only when it is there. It never prints the value.
+      - name: Check for the registry key
+        id: key
+        shell: bash
+        env:
+          MCP_PRIVATE_KEY: ${{ secrets.MCP_PRIVATE_KEY }}
+        run: |
+          if [ -z "${MCP_PRIVATE_KEY//[[:space:]]/}" ]; then
+            echo "::notice title=MCP Registry skipped::The repository secret MCP_PRIVATE_KEY is not set, so this version is not published to the MCP Registry. The npm release is not affected."
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.key.outputs.publish == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Download mcp-publisher
+        if: steps.key.outputs.publish == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          ARCHIVE="mcp-publisher_linux_amd64.tar.gz"
+          mkdir -p "$RUNNER_TEMP/mcp-publisher"
+          cd "$RUNNER_TEMP/mcp-publisher"
+          curl --fail --location --silent --show-error --retry 3 --output "$ARCHIVE" \
+            "https://github.com/modelcontextprotocol/registry/releases/download/${MCP_PUBLISHER_VERSION}/${ARCHIVE}"
+          echo "${MCP_PUBLISHER_SHA256}  ${ARCHIVE}" | sha256sum --check --strict
+          tar -xzf "$ARCHIVE" mcp-publisher
+          rm -f "$ARCHIVE"
+          echo "$RUNNER_TEMP/mcp-publisher" >> "$GITHUB_PATH"
+      - name: Validate server.json
+        if: steps.key.outputs.publish == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION=$(node -p "require('./package.json').version")
+          SERVER_VERSION=$(node -p "require('./server.json').version")
+          if [ "$SERVER_VERSION" != "$VERSION" ]; then
+            echo "::error::server.json says version ${SERVER_VERSION}, package.json ${VERSION}."
+            exit 1
+          fi
+          mcp-publisher validate server.json
+      # The registry accepts the entry only when the package on npm carries the
+      # same name in mcpName, and npm can take a while to serve a new version.
+      - name: Wait for npm to serve this version with its mcpName
+        if: steps.key.outputs.publish == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION=$(node -p "require('./package.json').version")
+          NAME=$(node -p "require('./server.json').name")
+          for ATTEMPT in $(seq 1 20); do
+            FOUND=$(npm view "authforge@${VERSION}" mcpName --prefer-online 2>/dev/null || true)
+            if [ "$FOUND" = "$NAME" ]; then
+              echo "authforge@${VERSION} on npm has mcpName ${NAME}."
+              exit 0
+            fi
+            echo "Try ${ATTEMPT} of 20: authforge@${VERSION} on npm has mcpName '${FOUND}', not yet '${NAME}'. Waiting 15 seconds."
+            sleep 15
+          done
+          echo "::error::After 5 minutes npm still does not show mcpName ${NAME} for authforge@${VERSION}. Re-run this job once it does."
+          exit 1
+      - name: Publish to the MCP Registry
+        if: steps.key.outputs.publish == 'true'
+        shell: bash
+        env:
+          MCP_PRIVATE_KEY: ${{ secrets.MCP_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          # The secret may have been set from a file with a trailing newline:
+          # the key is its hex digits without any whitespace.
+          KEY=$(printf '%s' "$MCP_PRIVATE_KEY" | tr -d '[:space:]')
+          if ! [[ "$KEY" =~ ^[0-9A-Fa-f]{64}$ ]]; then
+            echo "::error::MCP_PRIVATE_KEY is not an Ed25519 private key in hex (64 hex digits once whitespace is removed)."
+            exit 1
+          fi
+          # The key goes to mcp-publisher in its environment, not on its command line.
+          MCP_PRIVATE_KEY="$KEY" mcp-publisher login dns --domain authforge.cc
+          unset KEY MCP_PRIVATE_KEY
+          # A re-run after the registry already took this same version succeeds
+          # instead of failing; a different entry for a published version still fails.
+          mcp-publisher publish --skip-existing server.json
