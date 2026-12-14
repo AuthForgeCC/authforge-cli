@@ -23,7 +23,8 @@
     "media": "node scripts/media.mjs",
     "fake-api": "node scripts/fake-api.mjs",
     "check": "npm run typecheck && npm run test && npm run build && node scripts/smoke.mjs",
-    "prepack": "npm run build"
+    "prepack": "npm run build",
+    "version": "node scripts/sync-version.mjs"
   },
   "license": "MIT",
   "homepage": "https://docs.authforge.cc/cli",
