@@ -1,7 +1,7 @@
 {
   "name": "authforge",
   "mcpName": "cc.authforge/mcp",
-  "version": "2.2.1",
+  "version": "2.2.2",
   "description": "The AuthForge command line: manage apps, licenses, webhooks and logs from a terminal or CI",
   "type": "module",
   "bin": {
