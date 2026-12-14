@@ -137,6 +137,8 @@ What scripts can rely on:
 
 ## MCP server
 
+[![AuthForge MCP server on Glama](https://glama.ai/mcp/servers/AuthForgeCC/authforge-cli/badges/score.svg)](https://glama.ai/mcp/servers/AuthForgeCC/authforge-cli)
+
 `authforge mcp` is a [Model Context Protocol](https://modelcontextprotocol.io) server. With it an AI assistant that speaks MCP (Claude Code, Claude Desktop, an editor) can look at your apps, licenses, authentication log and credit balance, and change them if you allow it. It runs on your machine, started by the assistant, and talks to the same Developer API as every other command. This is the server that manages your account; the documentation search server at docs.authforge.cc is a different one.
 
 Give it a key first. Either sign in once, best with a key that can only look:
