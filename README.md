@@ -173,6 +173,8 @@ Nothing needs to be installed first: `npx` fetches the package. The server needs
 
 Setup in more detail, every tool, and troubleshooting: [docs.authforge.cc/mcp-server](https://docs.authforge.cc/mcp-server).
 
+For MCP directories: the server's entry in the [MCP Registry](https://registry.modelcontextprotocol.io) is `server.json`, under the name `cc.authforge/mcp`; `claude-plugin/` is a Claude Code plugin that starts it read-only, pinned to this release; and `llms-install.md` is the setup written for an assistant that installs it.
+
 ### What it can do
 
 Read tools, always there (each only when the key has its scope):
@@ -271,6 +273,8 @@ git push origin main --follow-tags
 ```
 
 No npm token is stored: the package on npmjs.com names this repository and `release.yml` as its trusted publisher.
+
+`npm version` also runs `scripts/sync-version.mjs`, which writes the new version into `server.json` and into the pinned version of `claude-plugin/`, and stages them, so they are part of the version commit; a test fails when they differ from `package.json`. After the npm job, a second job in `release.yml` publishes `server.json` to the MCP Registry once npm serves the new version with its `mcpName`. It signs in with the repository secret `MCP_PRIVATE_KEY`, the Ed25519 private key in hex whose public half is the `v=MCPv1` TXT record on `authforge.cc`; without that secret the job skips the registry and says so.
 
 ## Thanks
 
