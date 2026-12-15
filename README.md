@@ -249,6 +249,7 @@ Errors say what happened and what to do next. The common ones:
 - This CLI: [docs.authforge.cc/cli](https://docs.authforge.cc/cli)
 - Its MCP server: [docs.authforge.cc/mcp-server](https://docs.authforge.cc/mcp-server)
 - The API it talks to: [docs.authforge.cc](https://docs.authforge.cc)
+- For AI coding agents that run this CLI or work on its code: [`AGENTS.md`](AGENTS.md)
 - Protecting your own software with AuthForge is the job of the SDKs, for example [`@authforgecc/sdk`](https://www.npmjs.com/package/@authforgecc/sdk) for Node.js. This package is the management tool, not an SDK.
 
 ## Development
