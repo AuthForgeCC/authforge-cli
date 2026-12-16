@@ -109,6 +109,49 @@ describe("apps", () => {
     expect(result.stderr).toContain("demo app cannot be deleted");
   });
 
+  describe("kill-switch", () => {
+    it("shows the switch, switches the app off with a message, and back on", async () => {
+      const before = await cli(["apps", "kill-switch", "Launcher"]);
+      expect(before.code).toBe(0);
+      expect(before.stdout).toMatch(/Kill switch\s+off/);
+
+      const on = await cli(["apps", "kill-switch", "Launcher", "--on", "--message", "  Update to 2.0.1.  ", "-y"]);
+      expect(on.code).toBe(0);
+      expect(box.server.apps.get(app.appId)?.killSwitch).toMatchObject({ on: true, message: "Update to 2.0.1." });
+      // A separate state: the app is not paused.
+      expect(box.server.apps.get(app.appId)?.paused).toBe(false);
+
+      const shown = await cli(["apps", "show", "Launcher"]);
+      expect(shown.stdout).toMatch(/Kill switch\s+on since/);
+      expect(shown.stdout).toMatch(/Kill message\s+Update to 2\.0\.1\./);
+
+      const off = await cli(["apps", "kill-switch", "Launcher", "--off"]);
+      expect(off.code).toBe(0);
+      expect(box.server.apps.get(app.appId)?.killSwitch).toEqual({ on: false, since: null, message: null });
+    });
+
+    it("prints the state as JSON", async () => {
+      const result = await cli(["apps", "kill-switch", "Launcher", "--on", "-y", "--json"]);
+      expect(result.code).toBe(0);
+      expect(JSON.parse(result.stdout)).toMatchObject({ ok: true, killSwitch: { on: true, message: null } });
+
+      const state = await cli(["apps", "kill-switch", "Launcher", "--json"]);
+      expect(JSON.parse(state.stdout)).toMatchObject({ appId: app.appId, killSwitch: { on: true } });
+    });
+
+    it.each([
+      [["--on", "--off"], "not both"],
+      [["--message", "x"], "--message goes with --on"],
+      [["--off", "--message", "x"], "--message goes with --on"],
+      [["--on", "--message", "x".repeat(201)], "at most 200"]
+    ])("refuses %j before calling the server", async (flags, text) => {
+      const result = await cli(["apps", "kill-switch", "Launcher", ...flags, "-y"]);
+      expect(result.code).not.toBe(0);
+      expect(result.stderr).toContain(text);
+      expect(box.server.apps.get(app.appId)?.killSwitch).toEqual({ on: false, since: null, message: null });
+    });
+  });
+
   it("pause and unpause", async () => {
     expect((await cli(["apps", "pause", "Launcher", "--reason", "leak", "-y"])).code).toBe(0);
     expect(box.server.apps.get(app.appId)).toMatchObject({ paused: true, pauseReason: "leak" });
@@ -317,6 +360,21 @@ describe("licenses", () => {
     expect(result.stderr).toContain("never expires");
     expect(box.server.licenses.get(lifetime.licenseKey)?.expiresAt).toBeNull();
     expect((await cli(["licenses", "extend", dated.licenseKey])).code).toBe(2);
+  });
+
+  it("sign-out stamps each key and leaves the license active with its devices", async () => {
+    const one = box.server.addLicense(app.appId, { hwidList: ["hw-1"] });
+    const two = box.server.addLicense(app.appId);
+
+    const result = await cli(["licenses", "sign-out", one.licenseKey, two.licenseKey, "-y"]);
+
+    expect(result.code).toBe(0);
+    for (const license of [one, two]) {
+      const stored = box.server.licenses.get(license.licenseKey) as { status: string; signedOutAt?: string };
+      expect(stored.status).toBe("active");
+      expect(typeof stored.signedOutAt).toBe("string");
+    }
+    expect(box.server.licenses.get(one.licenseKey)?.hwidList).toEqual(["hw-1"]);
   });
 
   it("reset-hwid, set-devices, set-email and delete", async () => {

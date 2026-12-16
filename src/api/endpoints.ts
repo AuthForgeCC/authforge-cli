@@ -2,6 +2,7 @@ import type { ApiClient } from "./client.js";
 import type {
   AccountSummary,
   AppDetail,
+  KillSwitch,
   AppStats,
   AppSummary,
   CreatedApp,
@@ -93,6 +94,14 @@ export class Api {
 
   pauseApp(appId: string, reason?: string, signal?: Signal): Promise<{ ok: true; pausedAt: string }> {
     return this.http.post(`/v1/apps/${seg(appId)}/pause`, { body: reason ? { reason } : {}, signal });
+  }
+
+  setKillSwitch(
+    appId: string,
+    body: { on: true; message?: string } | { on: false },
+    signal?: Signal
+  ): Promise<{ ok: true; killSwitch: KillSwitch }> {
+    return this.http.post(`/v1/apps/${seg(appId)}/kill-switch`, { body, signal });
   }
 
   unpauseApp(appId: string, signal?: Signal): Promise<{ ok: true }> {

@@ -29,9 +29,20 @@ export interface AppSummary {
   createdAt: string | null;
 }
 
+/** The app's kill switch: the seller has switched the app off for its users. */
+export interface KillSwitch {
+  on: boolean;
+  /** When it was switched on; null while it is off. */
+  since: string | null;
+  /** The seller's text for the app's users, sent with the refusal. */
+  message: string | null;
+}
+
 export interface AppDetail extends AppSummary {
   pausedAt: string | null;
   pauseReason: string | null;
+  /** Absent from a server that predates the kill switch. */
+  killSwitch?: KillSwitch;
   signingKeyId: string | null;
   signingPublicKey: string | null;
   maxCreditsPerHour: number | null;
@@ -116,6 +127,7 @@ export type LicenseAction =
   | { action: "revoke" }
   | { action: "activate" }
   | { action: "reset-hwid" }
+  | { action: "sign-out" }
   | { action: "extend"; expiresAt: string }
   | { action: "set-hwid-slots"; maxHwidSlots: number };
 

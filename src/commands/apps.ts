@@ -1,4 +1,4 @@
-import type { AppSummary, Variables } from "../api/types.js";
+import type { AppSummary, KillSwitch, Variables } from "../api/types.js";
 import { appLabel, type CommandContext, type Handler } from "../core/command.js";
 import { CliError, UsageError } from "../core/errors.js";
 import { paintStatus, printDone, printFields, printTable, type Column } from "../core/output.js";
@@ -56,6 +56,8 @@ export const show: Handler = async (ctx) => {
     ["Status", paintStatus(status, status, io.out)],
     ["Paused", app.pausedAt ? `${formatDateTime(app.pausedAt)} (${relativeTime(app.pausedAt, services.now())})` : null],
     ["Pause reason", app.pauseReason ? sanitizeInline(app.pauseReason) : null],
+    ["Kill switch", app.killSwitch?.on ? killSwitchText(app.killSwitch, services.now()) : null],
+    ["Kill message", app.killSwitch?.on && app.killSwitch.message ? sanitizeInline(app.killSwitch.message) : null],
     ["Created", formatDate(app.createdAt)],
     ["Hourly cap", capText(app.maxCreditsPerHour, "hour")],
     ["Daily cap", capText(app.maxCreditsPerDay, "day")],
@@ -154,6 +156,76 @@ export const unpause: Handler = async (ctx) => {
     return;
   }
   printDone(io, `${appLabel(ref)} is live again.`);
+};
+
+/** Longest message the server takes for a kill switch. */
+const KILL_SWITCH_MESSAGE_MAX_LENGTH = 200;
+
+function killSwitchText(killSwitch: KillSwitch, now: Date): string {
+  return killSwitch.since ? `on since ${formatDateTime(killSwitch.since)} (${relativeTime(killSwitch.since, now)})` : "on";
+}
+
+/**
+ * `apps kill-switch [app]` shows the switch, `--on` switches the app off for
+ * its users (with `--message` for them), `--off` switches it back on.
+ */
+export const killSwitch: Handler = async (ctx) => {
+  const { io, flags, services } = ctx;
+  const path = [...ctx.def.path];
+  const on = flags.bool("on");
+  const off = flags.bool("off");
+  const message = flags.str("message")?.trim();
+  if (on && off) {
+    throw new UsageError("Give --on or --off, not both.", { commandPath: path });
+  }
+  if (message !== undefined && !on) {
+    throw new UsageError("--message goes with --on.", { commandPath: path });
+  }
+  if (message !== undefined && message.length > KILL_SWITCH_MESSAGE_MAX_LENGTH) {
+    throw new UsageError(`--message can be at most ${KILL_SWITCH_MESSAGE_MAX_LENGTH} characters.`, { commandPath: path });
+  }
+  // eslint-disable-next-line no-control-regex
+  if (message !== undefined && /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/.test(message)) {
+    throw new UsageError("--message must be one line of plain text.", { commandPath: path });
+  }
+  const ref = await ctx.app(ctx.args[0]);
+  const api = await ctx.api();
+
+  if (!on && !off) {
+    const app = await io.task("Loading the app", () => api.app(ref.id, ctx.signal));
+    const state: KillSwitch = app.killSwitch ?? { on: false, since: null, message: null };
+    if (io.json) {
+      io.printJson({ appId: app.appId, killSwitch: state });
+      return;
+    }
+    printFields(io, [
+      ["App", sanitizeInline(app.name)],
+      ["Kill switch", state.on ? killSwitchText(state, services.now()) : "off"],
+      ["Message", state.on && state.message ? sanitizeInline(state.message) : null]
+    ]);
+    return;
+  }
+
+  if (on) {
+    await confirm(
+      io,
+      `Switch ${appLabel(ref)} off for its users? Every login, renewal and check-in is refused until you run this with --off.`,
+      { yes: ctx.yes }
+    );
+  }
+  const result = await io.task(on ? "Switching the app off" : "Switching the app back on", () =>
+    api.setKillSwitch(ref.id, on ? { on: true, ...(message ? { message } : {}) } : { on: false }, ctx.signal)
+  );
+  if (io.json) {
+    io.printJson(result);
+    return;
+  }
+  printDone(
+    io,
+    on
+      ? `The kill switch is on for ${appLabel(ref)}. Turn it off with \`authforge apps kill-switch --off\`.`
+      : `The kill switch is off: ${appLabel(ref)} works for its users again.`
+  );
 };
 
 function parseCap(raw: string, flag: string): number | null {

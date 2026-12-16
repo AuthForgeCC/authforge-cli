@@ -328,6 +328,19 @@ export const resetHwid: Handler = async (ctx) => {
   });
 };
 
+export const signOut: Handler = async (ctx) => {
+  await confirm(
+    ctx.io,
+    `Sign ${countText(ctx)} out everywhere? Every running copy has to log in with the key again; the ${new Set(ctx.args).size === 1 ? "license stays" : "licenses stay"} active.`,
+    { yes: ctx.yes }
+  );
+  await forEachKey(ctx, {
+    working: "Signing out",
+    done: (_license, key) => `Signed out everywhere: ${key}`,
+    apply: (api, key) => api.updateLicense(key, { action: "sign-out" }, ctx.signal)
+  });
+};
+
 export const remove: Handler = async (ctx) => {
   await confirm(ctx.io, `Delete ${countText(ctx)} for good? This cannot be undone.`, { yes: ctx.yes });
   await forEachKey(ctx, {

@@ -182,6 +182,26 @@ export const COMMANDS: readonly Command[] = [
     load: apps("unpause")
   },
   {
+    path: ["apps", "kill-switch"],
+    summary: "Switch an app off for its users, with a message for them, or back on",
+    description:
+      "With --on, every login, session renewal and check-in of the app is refused until --off, and nothing is charged for them. The app can show its users the message. A running copy notices at its next check-in, or at its next launch or session renewal without check-ins. Unlike a pause, the answer is signed and tells the app that you switched it off. Without --on or --off, shows the switch.",
+    args: [APP_ARG],
+    flags: {
+      ...APP_FLAG,
+      on: { type: "boolean", summary: "Turn the kill switch on: the app stops for its users" },
+      off: { type: "boolean", summary: "Turn the kill switch off: the app works again" },
+      message: { type: "string", value: "text", summary: "With --on: one line for your users, up to 200 characters" }
+    },
+    scopes: ["read:apps", "admin:apps"],
+    examples: [
+      ["authforge apps kill-switch Launcher"],
+      ["authforge apps kill-switch Launcher --on --message \"Update to 2.0.1 from example.com/download\""],
+      ["authforge apps kill-switch Launcher --off"]
+    ],
+    load: apps("killSwitch")
+  },
+  {
     path: ["apps", "set"],
     summary: "Change an app's credit caps and self-serve offline activation",
     args: [APP_ARG],
@@ -326,6 +346,15 @@ export const COMMANDS: readonly Command[] = [
     args: [KEYS_ARG],
     scopes: ["write:licenses"],
     load: licenses("resetHwid")
+  },
+  {
+    path: ["licenses", "sign-out"],
+    summary: "Sign licenses out everywhere: every running copy has to log in again",
+    description:
+      "Ends every current session of the license. Each running copy is refused at its next check-in or session renewal and has to log in with the key again. The license stays active and keeps its devices.",
+    args: [KEYS_ARG],
+    scopes: ["write:licenses"],
+    load: licenses("signOut")
   },
   {
     path: ["licenses", "set-devices"],

@@ -78,11 +78,13 @@ Each screen lists its own keys in the bottom line. Anything destructive asks fir
 | `use <app>` | Set the app that commands work on when `--app` is not given |
 | `apps list`, `show`, `create`, `delete` | Manage apps |
 | `apps pause`, `unpause`, `set` | Stop an app's validations; change its credit caps |
+| `apps kill-switch` | Switch an app off for its users, with a message for them, and back on |
 | `apps stats`, `problems` | Usage, and recent failures grouped by license and reason |
 | `apps vars get`, `set`, `unset` | App variables |
 | `licenses list`, `show`, `create`, `delete` | Manage licenses |
 | `licenses revoke`, `activate`, `extend` | Change whether and until when a license validates |
 | `licenses reset-hwid`, `set-devices`, `set-email` | Devices and the customer email |
+| `licenses sign-out` | End every session of a license; the license stays active |
 | `licenses vars get`, `set`, `unset` | License variables |
 | `licenses import`, `import-undo` | Bring existing keys in from a CSV file |
 | `licenses import-lemon` | Beta. Read a Lemon Squeezy store's license keys and activations through its API and import them, after a preview you confirm |

@@ -200,6 +200,7 @@ export class FakeServer {
       createdAt: "2026-11-02T10:00:00.000Z",
       pausedAt: null,
       pauseReason: null,
+      killSwitch: { on: false, since: null, message: null },
       signingKeyId: "k1",
       signingPublicKey: "MCowBQYDK2VwAyEAfakefakefakefakefakefakefakefakefakefakefak=",
       maxCreditsPerHour: null,
@@ -628,6 +629,23 @@ export class FakeServer {
         app.pauseReason = typeof input.reason === "string" ? input.reason : null;
         return ok({ ok: true, pausedAt: app.pausedAt });
       }
+      if (sub === "kill-switch" && method === "POST") {
+        this.need(key, "admin:apps");
+        if (typeof input.on !== "boolean" || (input.on === false && "message" in input)) {
+          bad();
+        }
+        if ("message" in input && (typeof input.message !== "string" || input.message.length > 200)) {
+          bad();
+        }
+        app.killSwitch = input.on
+          ? {
+              on: true,
+              since: app.killSwitch?.since ?? this.now().toISOString(),
+              message: typeof input.message === "string" && input.message !== "" ? input.message : null
+            }
+          : { on: false, since: null, message: null };
+        return ok({ ok: true, killSwitch: app.killSwitch });
+      }
       if (sub === "unpause" && method === "POST") {
         this.need(key, "admin:apps");
         app.paused = false;
@@ -911,6 +929,9 @@ export class FakeServer {
             case "reset-hwid":
               license.hwidList = [];
               license.hwid = null;
+              break;
+            case "sign-out":
+              (license as { signedOutAt?: string }).signedOutAt = this.now().toISOString();
               break;
             case "extend":
               if (typeof input.expiresAt !== "string" || Number.isNaN(Date.parse(input.expiresAt))) {
