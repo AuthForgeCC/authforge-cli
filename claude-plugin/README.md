@@ -12,7 +12,7 @@ The plugin starts one local MCP server over standard input and output:
 npx -y authforge@2.3.0 mcp
 ```
 
-That is the `mcp` command of the [`authforge` CLI](https://www.npmjs.com/package/authforge), published on npm from [github.com/AuthForgeCC/authforge-cli](https://github.com/AuthForgeCC/authforge-cli) under the MIT license. `npx` downloads that exact version from the npm registry the first time. It needs Node.js 22.12 or later.
+That is the `mcp` command of the [`authforge` CLI](https://www.npmjs.com/package/authforge), published on npm from [github.com/AuthForgeCC/authforge-cli](https://github.com/AuthForgeCC/authforge-cli) under the MIT license. `npx` downloads that exact version, and the packages it depends on, from the npm registry (`https://registry.npmjs.org`) the first time. It needs Node.js 22.12 or later.
 
 ## What it sends, and where
 
