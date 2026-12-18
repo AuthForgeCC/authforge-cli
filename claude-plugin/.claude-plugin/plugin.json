@@ -12,14 +12,11 @@
   "repository": "https://github.com/AuthForgeCC/authforge-cli",
   "license": "MIT",
   "keywords": ["authforge", "licensing", "license-keys", "software-licensing", "mcp"],
-  "icon": "./logo.png",
+  "icon": "./.claude-plugin/icon.png",
   "documentationUrl": "https://docs.authforge.cc/mcp-server",
   "supportUrl": "https://authforge.cc/about/#contact",
   "privacyPolicyUrl": "https://authforge.cc/legal/privacy/",
   "termsOfServiceUrl": "https://authforge.cc/legal/tos/",
-  "network": {
-    "hosts": ["api.authforge.cc", "registry.npmjs.org"]
-  },
   "userConfig": {
     "api_key": {
       "type": "string",
