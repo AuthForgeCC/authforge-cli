@@ -9,6 +9,7 @@
   },
   "files": [
     "dist",
+    "npm-shrinkwrap.json",
     "README.md",
     "LICENSE"
   ],
@@ -50,7 +51,7 @@
     "model-context-protocol"
   ],
   "optionalDependencies": {
-    "@napi-rs/keyring": "^2.1.2"
+    "@napi-rs/keyring": "2.1.2"
   },
   "devDependencies": {
     "@types/node": "22.20.7",

@@ -73,7 +73,31 @@ describe("the MCP directory listings", () => {
   });
 
   it("stay out of the npm package", () => {
-    expect(pkg.files).toEqual(["dist", "README.md", "LICENSE"]);
+    expect(pkg.files).toEqual(["dist", "npm-shrinkwrap.json", "README.md", "LICENSE"]);
+  });
+
+  // Anthropic's plugin directory refuses a pinned npx launch whose package can
+  // still resolve other code at install time. The package ships its lockfile
+  // (npm honours npm-shrinkwrap.json when it installs a published package) and
+  // pins every runtime dependency exactly, so npx authforge@x.y.z installs one
+  // known set of packages.
+  it("install one known set of packages: exact runtime dependencies and a shipped lockfile", () => {
+    const manifest = JSON.parse(read("package.json")) as Record<string, Record<string, string> | undefined>;
+    const runtime = { ...manifest.dependencies, ...manifest.optionalDependencies };
+    expect(Object.keys(runtime).length).toBeGreaterThan(0);
+    for (const [name, range] of Object.entries(runtime)) {
+      expect(range, name).toMatch(/^\d+\.\d+\.\d+$/);
+    }
+    const lock = JSON.parse(read("npm-shrinkwrap.json")) as {
+      version: string;
+      packages: Record<string, { version?: string; dependencies?: Record<string, string>; optionalDependencies?: Record<string, string> }>;
+    };
+    expect(lock.version).toBe(pkg.version);
+    const top = lock.packages[""];
+    expect({ ...top?.dependencies, ...top?.optionalDependencies }).toEqual(runtime);
+    for (const [name, range] of Object.entries(runtime)) {
+      expect(lock.packages[`node_modules/${name}`]?.version, name).toBe(range);
+    }
   });
 
   it("are moved to a new version by the npm version script, and nothing else changes", () => {

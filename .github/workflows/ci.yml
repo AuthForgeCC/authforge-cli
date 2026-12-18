@@ -25,7 +25,7 @@ jobs:
         with:
           node-version: ${{ matrix.node-version }}
           cache: npm
-          cache-dependency-path: package-lock.json
+          cache-dependency-path: npm-shrinkwrap.json
       - run: npm ci
       # Type-check, tests against the local fake API, build, and a smoke run of the built binary.
       - run: npm run check

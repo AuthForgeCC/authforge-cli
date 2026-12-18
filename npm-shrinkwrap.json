@@ -25,7 +25,7 @@
         "node": ">=22.12"
       },
       "optionalDependencies": {
-        "@napi-rs/keyring": "^2.1.2"
+        "@napi-rs/keyring": "2.1.2"
       }
     },
     "node_modules/@alcalzone/ansi-tokenize": {
