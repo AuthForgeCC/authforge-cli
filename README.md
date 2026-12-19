@@ -186,7 +186,7 @@ Read tools, always there (each only when the key has its scope):
 | Tool | Returns | Scope |
 | --- | --- | --- |
 | `get_account` | The key's first characters, scopes and expiry; credit balance, today's use, 7-day average and runway; which write tools are on | any; `read:account` for the balance |
-| `list_apps`, `get_app` | Apps; one app's settings and public key | `read:apps` |
+| `list_apps`, `get_app` | Apps; one app's settings, whether its software must send the app secret, and its public key | `read:apps` |
 | `get_app_stats`, `get_app_variables` | Authentications over 24 hours or 7 days; an app's variables | `read:apps` |
 | `list_licenses`, `get_license` | A page of licenses; one license with its devices and variables | `read:licenses` |
 | `search_logs`, `list_app_problems` | The authentication log, newest first; failures grouped by license and reason | `read:logs` |
@@ -196,7 +196,7 @@ Write tools, only when the server is started with `--allow-writes` (add it after
 
 | Tool | Changes | Undo | Scope |
 | --- | --- | --- | --- |
-| `create_app` | Adds an app, and creates one file on your machine with its app ID, app secret and public key | Delete the app in the dashboard or with `authforge apps delete`; delete the file by hand | `write:apps` |
+| `create_app` | Adds an app, and creates one file on your machine with its app ID and public key, and its app secret only if the app requires it | Delete the app in the dashboard or with `authforge apps delete`; delete the file by hand | `write:apps` |
 | `create_license` | Adds one license | `revoke_license`; delete it in the dashboard or the CLI | `write:licenses` |
 | `revoke_license` | The license stops validating | `activate_license` | `write:licenses` |
 | `activate_license` | A revoked license validates again | `revoke_license` | `write:licenses` |
@@ -208,7 +208,7 @@ Write tools, only when the server is started with `--allow-writes` (add it after
 ### What it will not do
 
 - **No secrets.** No tool returns an app secret, or a webhook's signing secret or address. The assistant never sees them. (`get_app` does return an app's public key: that one is meant to be built into your app and is not a secret.)
-- **A new app's secret goes to a file, not to the assistant.** `create_app` writes the app ID, the app secret and the public key to a new file on your machine, as `AUTHFORGE_APP_ID`, `AUTHFORGE_APP_SECRET` and `AUTHFORGE_PUBLIC_KEY` lines, and tells the assistant only where the file is. The assistant can name the place (say, `.env.authforge` in your project); otherwise the file goes to `app-credentials` in the CLI's own folder. An existing file is never overwritten. Keep the file out of version control. If it cannot be written, the result says how to get a secret in the dashboard instead: rotate it under the app's settings, Danger zone.
+- **A new app's credentials go to a file, not to the assistant.** `create_app` writes the app ID and the public key to a new file on your machine, as `AUTHFORGE_APP_ID` and `AUTHFORGE_PUBLIC_KEY` lines, and tells the assistant only where the file is. A new app does not require its app secret (its software validates with an SDK 3.1.0 or later and no secret), so the file holds none, and the result tells the assistant to put none into the app; the secret of such an app is for a server of your own, and you get one by rotating it in the dashboard. For an app that does require its secret, the file also holds an `AUTHFORGE_APP_SECRET` line. The assistant can name the place (say, `.env.authforge` in your project); otherwise the file goes to `app-credentials` in the CLI's own folder. An existing file is never overwritten. Keep the file out of version control. If it cannot be written, the result says so; for an app that requires its secret, it says how to get one in the dashboard instead: rotate it under the app's settings, Danger zone.
 - **One thing a call.** Every write tool changes one app or one license. There is no bulk tool, and nothing is deleted.
 - **No writes unless you say so.** Without `--allow-writes` no tool changes anything, whatever the key may do. With it, a key without a write scope still gets no write tool.
 - **Only what it names.** Each tool returns a fixed list of fields, not what the API answered.

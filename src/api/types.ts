@@ -38,11 +38,19 @@ export interface KillSwitch {
   message: string | null;
 }
 
+/**
+ * Whether a validation from the app's software must carry the app secret:
+ * `secret` (it must) or `key` (the license key is enough). Absent from a
+ * server that predates the setting, which means `secret`.
+ */
+export type ClientAuth = "secret" | "key";
+
 export interface AppDetail extends AppSummary {
   pausedAt: string | null;
   pauseReason: string | null;
   /** Absent from a server that predates the kill switch. */
   killSwitch?: KillSwitch;
+  clientAuth?: ClientAuth;
   signingKeyId: string | null;
   signingPublicKey: string | null;
   maxCreditsPerHour: number | null;
@@ -55,10 +63,27 @@ export interface AppDetail extends AppSummary {
 export interface CreatedApp extends AppSummary {
   signingKeyId: string;
   signingPublicKey: string;
+  clientAuth?: ClientAuth;
   /** Shown once: the API never returns it again. */
   appSecret: string;
   shownOnce: true;
 }
+
+/**
+ * Whether the app's software must send the app secret. Only an explicit `key`
+ * says it need not: an absent or unknown value is the older, stricter rule.
+ */
+export function appSecretRequired(app: unknown): boolean {
+  return !(app !== null && typeof app === "object" && (app as Record<string, unknown>).clientAuth === "key");
+}
+
+/** The app's setting as the API means it: an absent or unknown value is `secret`. */
+export function clientAuthIn(app: unknown): ClientAuth {
+  return appSecretRequired(app) ? "secret" : "key";
+}
+
+/** The first SDK release whose client can leave the app secret out. */
+export const SDK_WITHOUT_SECRET_VERSION = "3.1.0";
 
 export interface UsageTotals {
   totalAuths: number;

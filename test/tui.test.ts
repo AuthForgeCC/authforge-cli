@@ -132,8 +132,33 @@ describe("apps", () => {
     await t.waitFor(/Alpha\s+live/);
   });
 
+  it("creates an app that does not require its secret, and shows the secret under its own heading", async () => {
+    const t = await tui({ rows: 40 });
+    t.server.addApp("Alpha");
+    t.start();
+    await t.waitFor("Alpha");
+
+    await t.press("n");
+    await t.waitFor("New app");
+    await t.type("Editor");
+    await t.press(KEY.enter);
+    const created = await t.waitFor("Created Editor");
+    const [program = "", own = ""] = created.split("App secret, for your own server");
+    expect(own).not.toBe("");
+    expect(program).toMatch(/App ID\s+\S+/);
+    expect(program).toMatch(/Public key\s+\S+/);
+    expect(program).toContain("Neither is a secret");
+    expect(program).not.toContain("afs_");
+    expect(own).toMatch(/App secret\s+afs_/);
+    expect(own).toContain("leave it out of your program");
+    await t.press("x");
+    const after = await t.waitFor(/Editor\s+live/);
+    expect(after).not.toContain("afs_");
+  });
+
   it("creates an app and shows its secret once, in a dialog", async () => {
     const t = await tui();
+    t.server.newAppClientAuth = "secret";
     t.server.addApp("Alpha");
     t.start();
     await t.waitFor("Alpha");

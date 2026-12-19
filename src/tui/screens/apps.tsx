@@ -1,10 +1,10 @@
 import { Box, usePaste } from "ink";
 import { useEffect, useState, type ReactNode } from "react";
-import type { AppDetail, AppSummary, Glance } from "../../api/types.js";
+import { appSecretRequired, SDK_WITHOUT_SECRET_VERSION, type AppDetail, type AppSummary, type Glance } from "../../api/types.js";
 import { paintStatus, renderFields } from "../../core/output.js";
 import { sanitizeInline } from "../../core/style.js";
 import { formatDate, formatNumber, relativeTime } from "../../core/time.js";
-import { padStart, truncate, width } from "../../core/width.js";
+import { padStart, truncate, width, wrapText } from "../../core/width.js";
 import { cell, drawInput, editText, insertText, scrollTop, type EditState } from "../text.js";
 import {
   Frame,
@@ -58,6 +58,7 @@ function detailLines(
         ["Paused", detail?.pausedAt ? relativeTime(detail.pausedAt, ui.now()) : null],
         ["Reason", detail?.pauseReason ? sanitizeInline(detail.pauseReason) : null],
         ["Created", formatDate(app.createdAt)],
+        ["App secret", detail ? (appSecretRequired(detail) ? "required" : "not required") : null],
         ["Hourly cap", detail ? capText(detail.maxCreditsPerHour, "hour") : null],
         ["Daily cap", detail ? capText(detail.maxCreditsPerDay, "day") : null],
         ["Offline self-serve", detail ? (detail.offlineSelfServe.enabled ? "on" : "off") : null],
@@ -146,6 +147,35 @@ export function AppsScreen(): ReactNode {
       return;
     }
     apps.reload();
+    if (!appSecretRequired(created)) {
+      // The program needs the app ID and the public key; the secret is for a
+      // server of the seller's own, under its own heading.
+      const wrap = (text: string): string[] => wrapText(text, Math.max(30, Math.min(72, ui.bodyWidth - 10)));
+      await ui.info({
+        title: `Created ${sanitizeInline(created.name)}`,
+        lines: [
+          ...renderFields(
+            [
+              ["App ID", created.appId],
+              ["Public key", created.signingPublicKey]
+            ],
+            theme
+          ),
+          "",
+          ...wrap(
+            `Your program needs the App ID and the public key. Neither is a secret. A client without the app secret needs SDK version ${SDK_WITHOUT_SECRET_VERSION} or later.`
+          ),
+          "",
+          theme.bold("App secret, for your own server"),
+          ...renderFields([["App secret", created.appSecret]], theme),
+          ...wrap(
+            "This app does not require it, so leave it out of your program. It is for a server of your own that checks keys, such as a Discord bot. It is shown this once; if you need it later, rotate it in the dashboard, which cuts off no build while it is not required."
+          )
+        ],
+        copy: { text: created.appSecret, what: "the app secret" }
+      });
+      return;
+    }
     await ui.info({
       title: `Created ${sanitizeInline(created.name)}`,
       lines: [

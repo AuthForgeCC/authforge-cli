@@ -146,6 +146,11 @@ export class FakeServer {
   importPreviewMaxBytes = 5.5 * 1024 * 1024;
   /** Answer as an API that does not know the Lemon Squeezy columns or the preview. */
   importWithoutLemonColumns = false;
+  /**
+   * What `POST /v1/apps` creates: `key` as the API does since P1-25g, `secret`
+   * as it did before, or null for an API that predates the setting and sends no `clientAuth`.
+   */
+  newAppClientAuth: "secret" | "key" | null = "key";
 
   private server: Server | null = null;
   private faults: Fault[] = [];
@@ -208,6 +213,7 @@ export class FakeServer {
       offlineSelfServe: { enabled: false },
       hasWebhooks: false,
       isDemoApp: false,
+      clientAuth: "secret",
       variables: {},
       security: { hwidBlacklist: [], hwidWhitelist: [], ipBlacklist: [], ipWhitelist: [] },
       logs: [],
@@ -570,7 +576,14 @@ export class FakeServer {
         if (this.apps.size >= 10) {
           throw new HttpError(409, "app_limit_reached", "This account has reached its app limit");
         }
-        const app = this.addApp(String(input.name), { createdAt: this.now().toISOString() });
+        const clientAuth = this.newAppClientAuth;
+        const app = this.addApp(String(input.name), {
+          createdAt: this.now().toISOString(),
+          ...(clientAuth === null ? {} : { clientAuth })
+        });
+        if (clientAuth === null) {
+          delete app.clientAuth;
+        }
         return ok(
           {
             appId: app.appId,
@@ -579,6 +592,7 @@ export class FakeServer {
             createdAt: app.createdAt,
             signingKeyId: app.signingKeyId,
             signingPublicKey: app.signingPublicKey,
+            ...(clientAuth === null ? {} : { clientAuth }),
             appSecret: `afs_${randomBytes(24).toString("hex")}`,
             shownOnce: true
           },

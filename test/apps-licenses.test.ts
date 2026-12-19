@@ -65,12 +65,55 @@ describe("apps", () => {
     expect(viaFlag.stdout).toMatch(/Hourly cap\s+no cap/);
   });
 
-  it("create prints the app secret once, with a warning", async () => {
+  it("create prints the app secret once, with a warning, for an app that requires it", async () => {
+    box.server.newAppClientAuth = "secret";
     const result = await cli(["apps", "create", "Editor"], { tty: true });
     expect(result.code).toBe(0);
     expect(result.stdout).toContain("Created Editor");
-    expect(result.stdout).toMatch(/App secret\s+afs_[0-9a-f]+/);
+    expect(result.stdout).toMatch(/App ID\s+\S+\n\s*App secret\s+afs_[0-9a-f]+\n\s*Public key/);
+    expect(result.stdout).not.toContain("for your own server");
     expect(result.stderr).toContain("shown this once");
+
+    // A server that predates the setting: the same.
+    box.server.newAppClientAuth = null;
+    const older = await cli(["apps", "create", "Older"], { tty: true });
+    expect(older.stdout).toMatch(/App ID\s+\S+\n\s*App secret\s+afs_[0-9a-f]+\n\s*Public key/);
+    expect(older.stdout).not.toContain("for your own server");
+  });
+
+  it("create shows the secret under its own heading for an app that does not require it", async () => {
+    const result = await cli(["apps", "create", "Editor"], { tty: true });
+    expect(result.code).toBe(0);
+    const [program = "", own = ""] = result.stdout.split("App secret, for your own server");
+    expect(own).not.toBe("");
+    expect(program).toMatch(/App ID\s+\S+/);
+    expect(program).toMatch(/Public key\s+\S+/);
+    expect(program).not.toContain("afs_");
+    expect(own).toMatch(/App secret\s+afs_[0-9a-f]+/);
+    expect(result.stderr).toContain("leave it out of your program");
+    expect(result.stderr).toContain("3.1.0 or later");
+    expect(result.stderr).not.toContain("Store it now");
+
+    // Piped, the lines stay `label<TAB>value`, with no heading among them.
+    const piped = await cli(["apps", "create", "Piped"]);
+    expect(piped.stdout.trim().split("\n").slice(1).map((line) => line.split("\t")[0])).toEqual([
+      "App ID",
+      "Public key",
+      "Signing key ID",
+      "App secret"
+    ]);
+
+    const json = (await cli(["apps", "create", "Json", "--json"])).json();
+    expect(json.clientAuth).toBe("key");
+    expect(json.appSecret).toMatch(/^afs_/);
+  });
+
+  it("show says whether the app's software must send the secret", async () => {
+    expect((await cli(["apps", "show", "Launcher"], { tty: true })).stdout).toMatch(/App secret\s+required/);
+    app.clientAuth = "key";
+    expect((await cli(["apps", "show", "Launcher"], { tty: true })).stdout).toMatch(/App secret\s+not required/);
+    delete app.clientAuth;
+    expect((await cli(["apps", "show", "Launcher"], { tty: true })).stdout).toMatch(/App secret\s+required/);
   });
 
   it("create --use makes the new app the default", async () => {

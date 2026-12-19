@@ -579,12 +579,63 @@ describe("a new app's credentials", () => {
     return found as string;
   };
 
-  it("go to a file of the CLI's own when no place is named, and the result names the file, not the secret", async () => {
+  it("of an app that does not require its secret leave the secret out of the file, and out of everything else", async () => {
+    // The fake API creates `key` apps, as the API does since P1-25g.
     const seen: string[] = [];
     const client = start({ scopes: ALL, args: ["--allow-writes"], fetch: recordingFetch(seen) });
     const out = (await client.call("create_app", { name: "Editor" })).json();
-    expect(Object.keys(out).sort()).toEqual(["appId", "createdAt", "credentialsFile", "credentialsFileHolds", "name", "note", "paused"]);
+    expect(Object.keys(out).sort()).toEqual(["appId", "clientAuth", "createdAt", "credentialsFile", "credentialsFileHolds", "name", "note", "paused"]);
+    expect(out.clientAuth).toBe("key");
+    expect(out.credentialsFile).toBe(join(box.dir, "app-credentials", `${out.appId}.env`));
+    expect(out.credentialsFileHolds).toEqual(["AUTHFORGE_APP_ID", "AUTHFORGE_PUBLIC_KEY"]);
+    expect(out.note).toContain("does not require its app secret");
+    expect(out.note).toContain(`https://app.authforge.cc/apps/${out.appId}/settings/danger`);
+
+    const secret = secretSent(seen);
+    const text = await readFile(out.credentialsFile, "utf8");
+    expect(text.split("\n").filter((line) => !line.startsWith("#"))).toEqual([
+      `AUTHFORGE_APP_ID=${out.appId}`,
+      `AUTHFORGE_PUBLIC_KEY=${box.server.apps.get(out.appId)?.signingPublicKey}`,
+      ""
+    ]);
+    expect(text).not.toContain(secret);
+    expect(text).not.toContain("AUTHFORGE_APP_SECRET");
+    expect([...client.lines, client.stderr.text].join("\n")).not.toContain(secret);
+  });
+
+  it("of an app that does not require its secret need no secret in the answer, and say so when the file cannot be written", async () => {
+    const odd = await start({
+      scopes: ALL,
+      args: ["--allow-writes"],
+      fetch: async (input, init) => {
+        const response = await fetch(input, init);
+        const body = await response.text();
+        const changed = body.replace(/"appSecret":"afs_[0-9a-f]+"/, '"appSecret":"two\\nLINES=1"');
+        const headers = new Headers(response.headers);
+        headers.delete("content-length");
+        return new Response(changed === "" ? null : changed, { status: response.status, headers });
+      }
+    }).call("create_app", { name: "Editor", credentialsFile: join(box.dir, "odd.env") });
+    expect(odd.json().credentialsFileHolds).toEqual(["AUTHFORGE_APP_ID", "AUTHFORGE_PUBLIC_KEY"]);
+    expect(await readFile(join(box.dir, "odd.env"), "utf8")).not.toContain("LINES=1");
+
+    await writeFile(join(box.dir, "app-credentials"), "in the way");
+    const out = (await start({ scopes: ALL, args: ["--allow-writes"] }).call("create_app", { name: "Editor" })).json();
+    expect(out.clientAuth).toBe("key");
+    expect(out.credentialsFile).toBeNull();
+    expect(out.note).toContain("were not saved");
+    expect(out.note).toContain("get_app returns both");
+    expect(out.note).not.toContain("now lost");
+  });
+
+  it("go to a file of the CLI's own when no place is named, and the result names the file, not the secret", async () => {
+    box.server.newAppClientAuth = "secret";
+    const seen: string[] = [];
+    const client = start({ scopes: ALL, args: ["--allow-writes"], fetch: recordingFetch(seen) });
+    const out = (await client.call("create_app", { name: "Editor" })).json();
+    expect(Object.keys(out).sort()).toEqual(["appId", "clientAuth", "createdAt", "credentialsFile", "credentialsFileHolds", "name", "note", "paused"]);
     expect(out.name).toBe("Editor");
+    expect(out.clientAuth).toBe("secret");
     expect(box.server.apps.has(out.appId)).toBe(true);
     expect(out.credentialsFile).toBe(join(box.dir, "app-credentials", `${out.appId}.env`));
     expect(out.credentialsFileHolds).toEqual(["AUTHFORGE_APP_ID", "AUTHFORGE_APP_SECRET", "AUTHFORGE_PUBLIC_KEY"]);
@@ -607,6 +658,7 @@ describe("a new app's credentials", () => {
   });
 
   it("go to the file the caller names", async () => {
+    box.server.newAppClientAuth = "secret";
     const seen: string[] = [];
     const client = start({ scopes: ALL, args: ["--allow-writes"], fetch: recordingFetch(seen) });
     const file = join(box.dir, "project.env");
@@ -614,6 +666,17 @@ describe("a new app's credentials", () => {
     expect(out.credentialsFile).toBe(file);
     expect(await readFile(file, "utf8")).toContain(`AUTHFORGE_APP_SECRET=${secretSent(seen)}\n`);
     expect(client.lines.join("\n")).not.toContain(secretSent(seen));
+  });
+
+  it("from a server that does not say whether the secret is required keep the secret, as before", async () => {
+    box.server.newAppClientAuth = null;
+    const seen: string[] = [];
+    const client = start({ scopes: ALL, args: ["--allow-writes"], fetch: recordingFetch(seen) });
+    const out = (await client.call("create_app", { name: "Editor" })).json();
+    expect(seen.some((body) => body.includes('"clientAuth"'))).toBe(false);
+    expect(out.clientAuth).toBe("secret");
+    expect(out.credentialsFileHolds).toEqual(["AUTHFORGE_APP_ID", "AUTHFORGE_APP_SECRET", "AUTHFORGE_PUBLIC_KEY"]);
+    expect(await readFile(out.credentialsFile, "utf8")).toContain(`AUTHFORGE_APP_SECRET=${secretSent(seen)}\n`);
   });
 
   it("never overwrite a file: a name that is taken is refused before any app is created", async () => {
@@ -634,6 +697,7 @@ describe("a new app's credentials", () => {
   });
 
   it("when the file cannot be written, the app is reported with the way to a new secret, and still no secret", async () => {
+    box.server.newAppClientAuth = "secret";
     // The CLI's folder for these files is not a folder here, so nothing can be created in it.
     await writeFile(join(box.dir, "app-credentials"), "in the way");
     const seen: string[] = [];
@@ -651,6 +715,7 @@ describe("a new app's credentials", () => {
   });
 
   it("are not written when the API's answer holds no secret that fits on a line", async () => {
+    box.server.newAppClientAuth = "secret";
     const client = start({
       scopes: ALL,
       args: ["--allow-writes"],
@@ -776,9 +841,18 @@ describe("the read tools", () => {
       offlineSelfServe: { enabled: false },
       hasWebhooks: false,
       isDemoApp: false,
+      clientAuth: "secret",
       publicKey: app.signingPublicKey
     });
     expect(app.signingKeyId).toBeTruthy();
+  });
+
+  it("get_app says whether the app's software must send the secret, and an app from an older server must", async () => {
+    const client = start({ scopes: READ });
+    app.clientAuth = "key";
+    expect((await client.call("get_app", { appId: app.appId })).json().clientAuth).toBe("key");
+    delete app.clientAuth;
+    expect((await client.call("get_app", { appId: app.appId })).json().clientAuth).toBe("secret");
   });
 
   it("list_licenses shows the status a license behaves as, its devices, and pages with a cursor", async () => {

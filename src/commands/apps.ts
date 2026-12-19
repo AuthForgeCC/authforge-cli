@@ -1,4 +1,4 @@
-import type { AppSummary, KillSwitch, Variables } from "../api/types.js";
+import { appSecretRequired, SDK_WITHOUT_SECRET_VERSION, type AppSummary, type KillSwitch, type Variables } from "../api/types.js";
 import { appLabel, type CommandContext, type Handler } from "../core/command.js";
 import { CliError, UsageError } from "../core/errors.js";
 import { paintStatus, printDone, printFields, printTable, type Column } from "../core/output.js";
@@ -59,6 +59,7 @@ export const show: Handler = async (ctx) => {
     ["Kill switch", app.killSwitch?.on ? killSwitchText(app.killSwitch, services.now()) : null],
     ["Kill message", app.killSwitch?.on && app.killSwitch.message ? sanitizeInline(app.killSwitch.message) : null],
     ["Created", formatDate(app.createdAt)],
+    ["App secret", appSecretRequired(app) ? "required" : "not required: the license key is enough"],
     ["Hourly cap", capText(app.maxCreditsPerHour, "hour")],
     ["Daily cap", capText(app.maxCreditsPerDay, "day")],
     ["Offline self-serve", app.offlineSelfServe.enabled ? "on" : "off"],
@@ -87,13 +88,39 @@ export const create: Handler = async (ctx) => {
     return;
   }
   printDone(io, `Created ${io.out.bold(sanitizeInline(app.name))}`);
-  printFields(io, [
-    ["App ID", app.appId],
-    ["App secret", app.appSecret],
-    ["Public key", app.signingPublicKey],
-    ["Signing key ID", app.signingKeyId]
-  ]);
-  io.warn("The app secret is shown this once. Store it now: it cannot be read again, only rotated in the dashboard.");
+  if (appSecretRequired(app)) {
+    printFields(io, [
+      ["App ID", app.appId],
+      ["App secret", app.appSecret],
+      ["Public key", app.signingPublicKey],
+      ["Signing key ID", app.signingKeyId]
+    ]);
+    io.warn("The app secret is shown this once. Store it now: it cannot be read again, only rotated in the dashboard.");
+  } else {
+    // The program needs the app ID and the public key; the secret is for a
+    // server of the seller's own, so it stands apart, under its own heading.
+    printFields(io, [
+      ["App ID", app.appId],
+      ["Public key", app.signingPublicKey],
+      ["Signing key ID", app.signingKeyId]
+    ]);
+    io.note(
+      io.err.dim(
+        `Your program needs the App ID and the public key. Neither is a secret. A client without the app secret needs SDK version ${SDK_WITHOUT_SECRET_VERSION} or later.`
+      )
+    );
+    // Piped, the output stays `label<TAB>value` lines that a script can read.
+    if (io.stdoutIsTTY) {
+      io.print();
+      io.print(io.out.bold("App secret, for your own server"));
+    }
+    printFields(io, [["App secret", app.appSecret]]);
+    io.note(
+      io.err.dim(
+        "This app does not require the app secret, so leave it out of your program. It is for a server of your own that checks keys, such as a Discord bot. It is shown this once; if you need it later, rotate it in the dashboard, which cuts off no build while the secret is not required."
+      )
+    );
+  }
   if (flags.bool("use")) {
     io.note(io.err.dim("It is now the default app."));
   }

@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { credentialsIn, credentialsText, defaultCredentialsPath, publicKeyIn, resolveCredentialsPath } from "../src/mcp/credentials-file.js";
+import {
+  credentialNamesIn,
+  credentialsIn,
+  credentialsText,
+  defaultCredentialsPath,
+  publicKeyIn,
+  resolveCredentialsPath
+} from "../src/mcp/credentials-file.js";
 import { boolean, clean, listOf, number, orNull, pick, text, textList, variables } from "../src/mcp/fields.js";
 import { checkInput, type InputSchema } from "../src/mcp/input.js";
 
@@ -161,6 +168,36 @@ describe("a credentials file", () => {
     ]);
     expect(lines[0]).toContain('My "app" AUTHFORGE_APP_SECRET=fake');
     expect(credentialsText({ ...credentialsIn(answer)!, publicKey: null }, "x", new Date(0))).not.toContain("AUTHFORGE_PUBLIC_KEY");
+  });
+
+  it("takes the secret for an app that requires it, and for one from a server that does not say", () => {
+    for (const clientAuth of ["secret", undefined, "something new"]) {
+      expect(credentialsIn({ ...answer, clientAuth })?.appSecret).toBe(answer.appSecret);
+      expect(credentialNamesIn(credentialsIn({ ...answer, clientAuth })!)).toEqual(["AUTHFORGE_APP_ID", "AUTHFORGE_APP_SECRET", "AUTHFORGE_PUBLIC_KEY"]);
+    }
+  });
+
+  it("leaves the secret out for an app that does not require it, whatever the answer holds", () => {
+    const key = { ...answer, clientAuth: "key" };
+    expect(credentialsIn(key)).toEqual({ appId: answer.appId, appSecret: null, publicKey: answer.signingPublicKey });
+    // No usable secret is no reason to refuse: the file needs none.
+    for (const appSecret of ["two\nLINES=1", undefined, 5]) {
+      expect(credentialsIn({ ...key, appSecret })?.appSecret).toBeNull();
+    }
+    expect(credentialsIn({ ...key, appId: "../../etc" })).toBeNull();
+
+    const text = credentialsText(credentialsIn(key)!, "Editor", new Date("2026-12-18T00:00:00Z"));
+    expect(text.split("\n").filter((line) => !line.startsWith("#"))).toEqual([
+      `AUTHFORGE_APP_ID=${answer.appId}`,
+      `AUTHFORGE_PUBLIC_KEY=${answer.signingPublicKey}`,
+      ""
+    ]);
+    expect(text).not.toContain(answer.appSecret);
+    expect(text).not.toContain("AUTHFORGE_APP_SECRET");
+    expect(text).toContain("does not require its app secret");
+    expect(text).toContain("3.1.0 or later");
+    expect(credentialNamesIn(credentialsIn(key)!)).toEqual(["AUTHFORGE_APP_ID", "AUTHFORGE_PUBLIC_KEY"]);
+    expect(credentialNamesIn({ ...credentialsIn(key)!, publicKey: null })).toEqual(["AUTHFORGE_APP_ID"]);
   });
 
   it("is named after the app, and a path the caller gives starts at the server's folder", () => {

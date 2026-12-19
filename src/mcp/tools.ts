@@ -14,13 +14,21 @@
 
 import { randomUUID } from "node:crypto";
 import type { Api } from "../api/endpoints.js";
-import { boundDevices, effectiveStatus, type KeyInfo, type License } from "../api/types.js";
+import {
+  appSecretRequired,
+  boundDevices,
+  clientAuthIn,
+  effectiveStatus,
+  SDK_WITHOUT_SECRET_VERSION,
+  type KeyInfo,
+  type License
+} from "../api/types.js";
 import { DASHBOARD_URL } from "../core/config.js";
 import { parseExpiryInput } from "../core/time.js";
 import { checkVariables } from "../core/vars.js";
 import {
   checkCredentialsPath,
-  CREDENTIAL_NAMES,
+  credentialNamesIn,
   CredentialsFileError,
   credentialsIn,
   credentialsText,
@@ -359,13 +367,13 @@ export const TOOLS: readonly ToolDef[] = [
     name: "get_app",
     title: "Show an app",
     description:
-      "One app's settings: name, paused or not (with the reason), credit caps per hour and per day, self-serve offline activation, whether it has webhooks, and its public key (the value an SDK takes as publicKey, which is not a secret). The app secret is not returned: it is shown once when the app is created, and after that only a rotation in the dashboard gives a new one.",
+      `One app's settings: name, paused or not (with the reason), credit caps per hour and per day, self-serve offline activation, whether it has webhooks, whether its software must send the app secret (clientAuth: "secret" when it must; "key" when the license key is enough, and the secret is then left out of the app: an SDK ${SDK_WITHOUT_SECRET_VERSION} or later validates with the app ID, the public key and the license key), and its public key (the value an SDK takes as publicKey, which is not a secret). The app secret is not returned: it is shown once when the app is created, and after that only a rotation in the dashboard gives a new one.`,
     write: false,
     scopes: ["read:apps"],
     input: input({ appId: APP_ID }, ["appId"]),
     async run(args, ctx) {
       const answer: unknown = await ctx.api.app(str(args, "appId"), ctx.signal);
-      return { ...pick(answer, APP_DETAIL), publicKey: publicKeyIn(answer) };
+      return { ...pick(answer, APP_DETAIL), clientAuth: clientAuthIn(answer), publicKey: publicKeyIn(answer) };
     }
   },
   {
@@ -527,7 +535,7 @@ export const TOOLS: readonly ToolDef[] = [
     name: "create_app",
     title: "Create an app",
     description:
-      "Creates one new app in the account, and saves what its software needs (app ID, app secret, public key) to a new file on this machine, as AUTHFORGE_APP_ID, AUTHFORGE_APP_SECRET and AUTHFORGE_PUBLIC_KEY lines. Changes: adds the app, and creates that one file; an existing file is never overwritten. The secret is not returned and cannot be read again later: do not read the file into the conversation, point the app's software at it or tell the user where it is. Give credentialsFile to choose the place (for example .env.authforge in the user's project, kept out of version control); without it the file goes to the AuthForge CLI's own folder. Undo: not from here; the app can be deleted in the dashboard or with `authforge apps delete`, and the file can be deleted by hand. At most 20 apps an hour.",
+      "Creates one new app in the account, and saves what its software needs to a new file on this machine: the app ID and the public key, as AUTHFORGE_APP_ID and AUTHFORGE_PUBLIC_KEY lines, and, only for an app that requires its app secret, the secret as an AUTHFORGE_APP_SECRET line. The result's clientAuth (\"key\" or \"secret\") and credentialsFileHolds say which; for a \"key\" app, do not put a secret into its software. Changes: adds the app, and creates that one file; an existing file is never overwritten. The secret is not returned and cannot be read again later: do not read the file into the conversation, point the app's software at it or tell the user where it is. Give credentialsFile to choose the place (for example .env.authforge in the user's project, kept out of version control); without it the file goes to the AuthForge CLI's own folder. Undo: not from here; the app can be deleted in the dashboard or with `authforge apps delete`, and the file can be deleted by hand. At most 20 apps an hour.",
     write: true,
     destructive: false,
     idempotent: false,
@@ -538,7 +546,7 @@ export const TOOLS: readonly ToolDef[] = [
         credentialsFile: {
           type: "string",
           description:
-            "Where to create the file with the app ID, app secret and public key: an absolute path, or one relative to the folder this server runs in. The folder must exist and the file must not. Optional.",
+            "Where to create the file with the app's credentials: an absolute path, or one relative to the folder this server runs in. The folder must exist and the file must not. Optional.",
           minLength: 1,
           maxLength: 1_024
         }
@@ -563,17 +571,21 @@ export const TOOLS: readonly ToolDef[] = [
       const answer: unknown = await ctx.api.createApp(str(args, "name"), ctx.signal);
       const created = pick(answer, APP);
       const rotate = `${DASHBOARD_URL}/apps/${String(created.appId ?? "")}/settings/danger`;
+      const secretRequired = appSecretRequired(answer);
       const credentials = credentialsIn(answer);
-      let problem = "The API's answer held no app secret in the expected form.";
+      let problem = secretRequired ? "The API's answer held no app secret in the expected form." : "The API's answer held no app ID in the expected form.";
       if (credentials !== null) {
         const file = named ?? defaultCredentialsPath(ctx.local.credentialsDir, credentials.appId);
         try {
           await writeCredentialsFile(file, credentialsText(credentials, str(args, "name"), ctx.now()), { makeFolder: named === null });
           return {
             ...created,
+            clientAuth: clientAuthIn(answer),
             credentialsFile: file,
-            credentialsFileHolds: CREDENTIAL_NAMES.filter((name) => name !== "AUTHFORGE_PUBLIC_KEY" || credentials.publicKey !== null),
-            note: "The app's credentials were written to credentialsFile and are not shown here. Do not read that file into the conversation: point the app's software at it, or tell the user where it is. The app secret cannot be read again from AuthForge. Keep the file out of version control."
+            credentialsFileHolds: credentialNamesIn(credentials),
+            note: secretRequired
+              ? "The app's credentials were written to credentialsFile and are not shown here. Do not read that file into the conversation: point the app's software at it, or tell the user where it is. The app secret cannot be read again from AuthForge. Keep the file out of version control."
+              : `The app's ID and public key were written to credentialsFile. This app does not require its app secret, so the file holds none and the app's software must not be given one: an AuthForge SDK ${SDK_WITHOUT_SECRET_VERSION} or later validates with the app ID, the public key and the license key. Point the app's software at the file, or tell the user where it is. The secret is only for a server of the user's own that checks keys (a Discord bot, say); if they need one, they rotate it in the dashboard: ${rotate}.`
           };
         } catch (error) {
           if (!(error instanceof CredentialsFileError)) {
@@ -582,9 +594,19 @@ export const TOOLS: readonly ToolDef[] = [
           problem = error.message;
         }
       }
+      if (!secretRequired) {
+        // Nothing is lost: the app's software needs no secret, and the app ID and public key can be read again.
+        return {
+          ...created,
+          clientAuth: "key",
+          credentialsFile: null,
+          note: `The app was created, but its credentials were not saved: ${problem} This app does not require its app secret, so its software needs only the app ID and the public key: get_app returns both. A server of the user's own that checks keys would need a secret; the user rotates it in the dashboard to get one: ${rotate}.`
+        };
+      }
       // The app exists, but its first secret could not be kept. The way to one is a rotation.
       return {
         ...created,
+        clientAuth: "secret",
         credentialsFile: null,
         note: `The app was created, but its credentials were not saved: ${problem} The app secret is not returned by this tool, and this first one is now lost. To get one, the user rotates it in the dashboard: ${rotate}. The new secret is shown there once. The public key is on the app's settings page.`
       };
