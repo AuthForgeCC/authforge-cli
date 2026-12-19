@@ -24,14 +24,16 @@ jobs:
       # No dependency cache here: the job that publishes installs from the lockfile, fresh.
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          # npm 12+ (needed for OIDC trusted publishing) requires
-          # Node ^22.22.2 || ^24.15.0 || >=26.
           node-version: "24.x"
           registry-url: "https://registry.npmjs.org"
       # A fixed npm, not @latest: this job can publish, so the tool doing it
       # should not change under it between releases. Raise it on purpose.
-      - name: Install npm 12.2.3 (required for OIDC)
-        run: npm install -g npm@12.2.3
+      # npm 11, not 12: npm 12 neither reads npm-shrinkwrap.json (npm ci fails
+      # with "can only install with an existing package-lock.json") nor packs
+      # it, so the published package would lose its locked tree (see AGENTS.md).
+      # OIDC trusted publishing needs npm 11.5.1 or later.
+      - name: Install npm 11.21.3 (OIDC, and npm-shrinkwrap.json in the package)
+        run: npm install -g npm@11.21.3
       - name: Verify tag matches package version
         shell: bash
         run: |
@@ -47,6 +49,19 @@ jobs:
       # Type-check, tests against the local fake API, build, and a smoke run of
       # the built binary: what is published is what passed.
       - run: npm run check
+      # npx authforge@x.y.z installs the tree in the shipped npm-shrinkwrap.json;
+      # an npm that leaves the file out of the package must not publish it.
+      - name: The package ships npm-shrinkwrap.json
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! npm pack --dry-run --json --ignore-scripts | node -e '
+            const out = JSON.stringify(JSON.parse(require("fs").readFileSync(0, "utf8")));
+            process.exit(out.includes("\"path\":\"npm-shrinkwrap.json\"") ? 0 : 1);
+          '; then
+            echo "::error::npm $(npm --version) leaves npm-shrinkwrap.json out of the package."
+            exit 1
+          fi
       # A version already on the registry is left alone (a re-pushed tag, or a
       # version published by hand), instead of failing with E403.
       - name: Publish to npm
