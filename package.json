@@ -54,7 +54,7 @@
     "@napi-rs/keyring": "2.1.2"
   },
   "devDependencies": {
-    "@types/node": "22.20.7",
+    "@types/node": "22.20.8",
     "@types/react": "19.3.3",
     "esbuild": "0.28.2",
     "ink": "8.0.0",
