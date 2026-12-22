@@ -478,6 +478,10 @@ export function csvWarningText(warning: ExportCsvWarning): string {
         : `${formatNumber(count)} device IDs of license ${key} could not be written: they contain ; or | or a space at an edge`;
     case "key_not_importable":
       return `License ${key} would be refused by an import: its key is not 8 to 64 letters, digits, dots, dashes or underscores, starting with a letter or digit`;
+    case "status_not_carried":
+      return `License ${key} is written as revoked: its stored status is not one a line can say, and it did not validate`;
+    case "expiry_not_carried":
+      return `License ${key} is written without an expiry: its stored expiry is not a date, so the imported license never expires`;
     default:
       return `License ${key}: ${sanitizeInline(warning.code)}${count > 1 ? ` (${formatNumber(count)})` : ""}`;
   }

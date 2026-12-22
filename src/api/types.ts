@@ -402,7 +402,7 @@ export interface ExportPage {
 
 export interface ExportCsvWarning {
   licenseKey: string;
-  /** `device_id_not_carried`, `key_not_importable`, or a code a later API adds. */
+  /** `device_id_not_carried`, `key_not_importable`, `status_not_carried`, `expiry_not_carried`, or a code a later API adds. */
   code: string;
   count: number;
 }

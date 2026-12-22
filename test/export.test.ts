@@ -406,6 +406,8 @@ describe("export --csv", () => {
 
   it("puts a warning code it does not know into words too", () => {
     expect(csvWarningText({ licenseKey: "A3K9", code: "something_new", count: 3 })).toBe("License A3K9: something_new (3)");
+    expect(csvWarningText({ licenseKey: "A3K9", code: "status_not_carried", count: 1 })).toContain("written as revoked");
+    expect(csvWarningText({ licenseKey: "A3K9", code: "expiry_not_carried", count: 1 })).toContain("never expires");
   });
 
   it("--json prints the file, the app, the rows and every warning", async () => {
