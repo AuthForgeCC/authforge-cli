@@ -4,6 +4,7 @@ import type { AccountSummary, KeyInfo } from "../api/types.js";
 import {
   CLI_SCOPES,
   DEFAULT_SCOPES,
+  EXPORT_SCOPE,
   parseScopes,
   SCOPE_HELP,
   startPairing,
@@ -38,7 +39,13 @@ function creditsText(account: AccountSummary, style: Style): string {
   return parts.join(` ${style.sym.middot} `);
 }
 
-/** Which scopes to ask for: the flag, a checklist on a terminal, or the defaults. */
+/**
+ * Which scopes to ask for: the flag, a checklist on a terminal, or the defaults.
+ *
+ * `export:account` comes only from the flag, and only when the flag names it:
+ * it is not among the scopes held now (a key that has it does not pass it on
+ * to the next sign-in), and the checklist does not offer it.
+ */
 async function chooseScopes(services: Services, flag: string | undefined): Promise<Scope[]> {
   const { io } = services;
   const held = (await services.config.session())?.scopes.filter((scope): scope is Scope =>
@@ -79,6 +86,7 @@ export const login: Handler = async (ctx) => {
     io.warn("AUTHFORGE_API_KEY is set and is used instead of a stored key. Unset it to use the key you pair now.");
   }
 
+  const heldBefore = (await services.config.session())?.scopes ?? [];
   const scopes = await chooseScopes(services, flags.str("scopes"));
   const deviceName = flags.str("name") ?? services.hostname();
   const http = services.http();
@@ -98,6 +106,16 @@ export const login: Handler = async (ctx) => {
         status: 429
       });
     }
+    // An API from before the export refuses a request that names a scope it does not know.
+    if (error instanceof ApiError && error.status === 400 && scopes.includes(EXPORT_SCOPE) && /scope/i.test(error.message)) {
+      throw new CliError({
+        code: "export_scope_not_offered",
+        message: `This AuthForge API does not offer the export scope (${EXPORT_SCOPE}) yet.`,
+        hint: `Sign in without it for now: leave ${EXPORT_SCOPE} out of --scopes. \`authforge export\` works once the API has it.`,
+        status: 400,
+        cause: error
+      });
+    }
     throw error;
   }
   const clock = (): number => services.now().getTime();
@@ -113,6 +131,10 @@ export const login: Handler = async (ctx) => {
       ? "  Your browser should show the pairing page. Check the code, choose how long the key lives, and approve."
       : "  Open the link in a browser, check the code, choose how long the key lives, and approve."
   );
+  if (scopes.includes(EXPORT_SCOPE)) {
+    // The page shows an opt-in scope unticked even though it was asked for.
+    io.error(`  To grant ${EXPORT_SCOPE}, tick "Export all account data" there: the page shows it unticked.`);
+  }
   io.error("");
 
   const deadline = startedAt + start.expiresIn * 1_000;
@@ -181,14 +203,28 @@ export const login: Handler = async (ctx) => {
     ["Expires", expiryText(result.expiresAt, services.now())],
     ["Stored in", choice.backend.label]
   ]);
-  if (notGranted.length > 0) {
-    io.note(style.dim(`Not granted (unticked on the pairing page): ${notGranted.join(", ")}`));
+  const otherNotGranted = notGranted.filter((scope) => scope !== EXPORT_SCOPE);
+  if (otherNotGranted.length > 0) {
+    io.note(style.dim(`Not granted (unticked on the pairing page): ${otherNotGranted.join(", ")}`));
+  }
+  if (notGranted.includes(EXPORT_SCOPE)) {
+    // Shown unticked there even when asked for, so this is the usual way to miss it.
+    io.warn(
+      `${EXPORT_SCOPE} was not granted: "Export all account data" was not ticked on the pairing page, where it starts unticked. \`authforge export\` needs it.`
+    );
   }
   if (choice.fallbackReason) {
     io.note(style.dim(`The key went to a file because ${choice.fallbackReason}.`));
   }
   if (replacedOld) {
     io.note(style.dim("The key this replaces has been revoked."));
+  }
+  if (heldBefore.includes(EXPORT_SCOPE) && !scopes.includes(EXPORT_SCOPE)) {
+    io.note(
+      style.dim(
+        `The key before this one had ${EXPORT_SCOPE}; this one does not, because that scope is asked for only by name. To have it again: authforge login --scopes +${EXPORT_SCOPE}`
+      )
+    );
   }
 };
 

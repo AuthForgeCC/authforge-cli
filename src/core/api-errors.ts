@@ -1,4 +1,5 @@
 import { ApiError } from "../api/client.js";
+import { EXPORT_SCOPE, isOptInScope } from "../auth/pairing.js";
 import { DASHBOARD_URL, STATUS_URL } from "./config.js";
 import { CliError, Exit } from "./errors.js";
 import { formatDate } from "./time.js";
@@ -14,6 +15,11 @@ export interface ErrorContext {
 
 const KEYS_URL = `${DASHBOARD_URL}/api-keys`;
 
+/** The one route that `export:account` opens, and that nothing else does. */
+const EXPORT_PATH = "/v1/export";
+/** How the scope is labelled on the pairing page and on the dashboard's API Keys page. */
+const EXPORT_SCOPE_LABEL = "Export all account data";
+
 function waitText(seconds: number | null): string {
   if (seconds === null) {
     return "shortly";
@@ -24,17 +30,59 @@ function waitText(seconds: number | null): string {
   return `in about ${Math.ceil(seconds / 60)} min`;
 }
 
-/** The scopes named by the command that the key does not hold. */
+/**
+ * The scopes named by the command that the key does not hold. The wildcard
+ * covers every scope but the opt-in ones, which a key holds only by name.
+ */
 export function missingScopes(needed: readonly string[], held: readonly string[] | null | undefined): string[] {
-  if (!held || held.includes("*")) {
+  if (!held) {
     return [];
   }
-  return needed.filter((scope) => !held.includes(scope));
+  const wildcard = held.includes("*");
+  return needed.filter((scope) => !held.includes(scope) && !(wildcard && !isOptInScope(scope)));
 }
 
-function scopeError(ctx: ErrorContext, status?: number): CliError {
-  const needed = ctx.needed ?? [];
+/**
+ * `export:account` is missing. It comes with nothing else, so the hint says
+ * both ways to get it, the one for the key in use first.
+ */
+function exportScopeError(ctx: ErrorContext, status?: number): CliError {
+  const pair = `\`authforge login --scopes +${EXPORT_SCOPE}\`, then tick "${EXPORT_SCOPE_LABEL}" on the pairing page, where it is shown unticked`;
+  const create = `a key with "${EXPORT_SCOPE_LABEL}" ticked on the API Keys page (${KEYS_URL})`;
+  const hint =
+    ctx.keySource === "env"
+      ? [
+          `AUTHFORGE_API_KEY holds this key. Create ${create} and use that one.`,
+          `Or unset AUTHFORGE_API_KEY and run ${pair}.`
+        ]
+      : [
+          `No sign-in has this scope unless it was asked for by name; \`--scopes all\` does not include it.`,
+          `Run ${pair}.`,
+          `Or create ${create} and set AUTHFORGE_API_KEY to it.`
+        ];
+  return new CliError({
+    code: "insufficient_scope",
+    message: `This key lacks the ${EXPORT_SCOPE} scope.`,
+    hint: hint.join("\n"),
+    exitCode: Exit.auth,
+    status
+  });
+}
+
+/**
+ * `path` is the route that refused, when one did. A refusal by the export
+ * route is about `export:account` whatever the command; a refusal by another
+ * route (looking an app up by name) is not about it.
+ */
+function scopeError(ctx: ErrorContext, status?: number, path?: string): CliError {
+  if (path === EXPORT_PATH) {
+    return exportScopeError(ctx, status);
+  }
+  const needed = path === undefined ? (ctx.needed ?? []) : (ctx.needed ?? []).filter((scope) => scope !== EXPORT_SCOPE);
   const missing = missingScopes(needed, ctx.held);
+  if (missing.includes(EXPORT_SCOPE)) {
+    return exportScopeError(ctx, status);
+  }
   const named = missing.length > 0 ? missing : needed;
   let message: string;
   if (named.length === 0) {
@@ -118,7 +166,7 @@ export function explainApiError(error: ApiError, ctx: ErrorContext = {}): CliErr
     case "account_deletion_pending":
       return new CliError({ ...base, code, message: error.message, exitCode: Exit.auth });
     case "insufficient_scope":
-      return scopeError(ctx, status);
+      return scopeError(ctx, status, error.path);
     case "no_credits":
       return new CliError({
         ...base,

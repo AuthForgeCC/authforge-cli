@@ -380,6 +380,44 @@ export interface Glance {
   }[];
 }
 
+/** `GET /v1/export` without a section: what an export is made of. No data. */
+export interface ExportIndex {
+  /** The name of the file format, `authforge-account-export-v1`. */
+  format: string;
+  /** Every section, in the order the file holds them. */
+  sections: string[];
+  /** The sections that can be read for one app. */
+  appSections?: string[];
+  /** What an export does not hold, as sentences for the reader of the file. */
+  notIncluded?: string[];
+  csv?: { section: string; columns: string[] };
+}
+
+/** One page of one section. A page can be empty and still have a cursor. */
+export interface ExportPage {
+  section: string;
+  items: unknown[];
+  cursor: string | null;
+}
+
+export interface ExportCsvWarning {
+  licenseKey: string;
+  /** `device_id_not_carried`, `key_not_importable`, or a code a later API adds. */
+  code: string;
+  count: number;
+}
+
+/** One page of an app's licenses as CSV text. The header line is in the first page only. */
+export interface ExportCsvPage {
+  section: string;
+  appId: string;
+  columns: string[];
+  csv: string;
+  rows: number;
+  warnings: ExportCsvWarning[];
+  cursor: string | null;
+}
+
 /**
  * The status a license behaves as. Nothing rewrites the stored `status` when a
  * license passes its expiry, so an `active` row can be expired in effect.

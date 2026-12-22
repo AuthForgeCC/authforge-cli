@@ -107,8 +107,12 @@ export class CommandContext {
   /**
    * The app the command is about: an argument, then `--app`, then AUTHFORGE_APP, then the default
    * set with `authforge use`, then the only app there is, then a question.
+   *
+   * `why` is a sentence for the error when none of them gives one: why this
+   * command is about one app, where that is not plain from the command.
    */
-  async app(positional?: string): Promise<AppRef> {
+  async app(positional?: string, why?: string): Promise<AppRef> {
+    const which = why ? `Which app? ${why}` : "Which app?";
     const { services, io } = this;
     const given = positional ?? this.flags.str("app") ?? services.env.AUTHFORGE_APP;
     if (given !== undefined && given.trim() !== "") {
@@ -122,7 +126,7 @@ export class CommandContext {
       return { id: saved.id, name: saved.name };
     }
     if (!(await services.holds(["read:apps"]))) {
-      throw new UsageError("Which app? Pass --app with the app ID.", {
+      throw new UsageError(`${which} Pass --app with the app ID.`, {
         hint: "This key cannot list apps (it lacks read:apps), so a name cannot be looked up.",
         commandPath: [...this.def.path]
       });
@@ -152,7 +156,7 @@ export class CommandContext {
       io.note(io.err.dim(`Tip: \`authforge use "${sanitizeInline(chosen.name)}"\` makes it the default.`));
       return { id: chosen.appId, name: chosen.name };
     }
-    throw new UsageError("Which app? Pass --app <id or name>, or set a default with `authforge use <app>`.", {
+    throw new UsageError(`${which} Pass --app <id or name>, or set a default with \`authforge use <app>\`.`, {
       hint: `This account's apps:\n${describe(apps)}`,
       commandPath: [...this.def.path]
     });

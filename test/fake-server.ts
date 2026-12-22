@@ -81,6 +81,133 @@ export interface PairingBehaviour {
   /** Seconds until the code expires. */
   expiresIn: number;
   interval: number;
+  /**
+   * Whether the person ticks the opt-in scopes (`export:account`), which the
+   * pair page shows unticked even when the client asked for them. Default: no.
+   */
+  tickOptIn?: boolean;
+}
+
+/** What the `cli` client may ask for when it starts a pairing: its everyday scopes, and those it gets only by name. */
+const CLI_PAIRING_SCOPES = [
+  "read:apps",
+  "write:apps",
+  "admin:apps",
+  "read:licenses",
+  "write:licenses",
+  "read:logs",
+  "read:account",
+  "read:webhooks",
+  "write:webhooks"
+];
+const CLI_OPT_IN_SCOPES = ["export:account"];
+
+// --- GET /v1/export -----------------------------------------------------------------
+
+/** The scope the export needs by name: the wildcard does not cover it, and no other scope does. */
+const EXPORT_SCOPE = "export:account";
+const EXPORT_FORMAT = "authforge-account-export-v1";
+const EXPORT_SECTIONS = [
+  "account",
+  "apps",
+  "licenses",
+  "offlineMachines",
+  "webhooks",
+  "portalPolicies",
+  "commerceMappings",
+  "commerceConnections",
+  "apiKeys",
+  "affiliate",
+  "creditTransactions",
+  "auditLog",
+  "auditLogAboutAccount"
+];
+const EXPORT_APP_SECTIONS = ["licenses", "offlineMachines"];
+const EXPORT_NOT_INCLUDED = [
+  "Request logs (kept 90 days): read and search them per app on the Auth activity page, or page through them with the Developer API (GET /v1/apps/{appId}/logs).",
+  "Hourly and daily usage counts: shown on the dashboard home page and on each app's page.",
+  "Commerce events (provider webhook payloads about your buyers, kept 90 days): on the Commerce Events page."
+];
+export const EXPORT_CSV_COLUMNS = [
+  "License Key",
+  "Status",
+  "Email",
+  "Label",
+  "HWID List",
+  "Max HWID Slots",
+  "Variables",
+  "Expires At",
+  "Updates Until",
+  "Created At",
+  "lemon_license_key_id",
+  "lemon_store_id",
+  "lemon_product_id",
+  "lemon_variant_id",
+  "lemon_order_id",
+  "lemon_order_item_id",
+  "lemon_customer_id",
+  "lemon_product_name",
+  "lemon_variant_name",
+  "lemon_customer_name",
+  "lemon_created_at",
+  "lemon_instances"
+];
+
+/** What a cursor of the fake's export says, or null for text that is not one. */
+function readExportCursor(cursor: string): { s: unknown; a: unknown; f: unknown; o: number } | null {
+  try {
+    const read = JSON.parse(Buffer.from(cursor, "base64url").toString("utf8")) as Record<string, unknown> | null;
+    if (read === null || typeof read !== "object" || typeof read.o !== "number" || !Number.isInteger(read.o) || read.o < 0) {
+      return null;
+    }
+    return { s: read.s, a: read.a, f: read.f, o: read.o };
+  } catch {
+    return null;
+  }
+}
+
+/** One CSV cell as the API writes it: always quoted, quotes doubled, never the start of a formula. */
+function csvCell(value: string): string {
+  const safe = /^[=+\-@]/.test(value) ? `\t${value}` : value;
+  return `"${safe.replace(/"/g, '""')}"`;
+}
+
+/**
+ * A page of licenses as the API's CSV: every line ends with a line feed, the
+ * header only when asked for, and a warning for each device ID a line cannot
+ * carry and each key the import would refuse.
+ */
+function licensesCsv(
+  licenses: readonly License[],
+  header: boolean
+): { csv: string; warnings: { licenseKey: string; code: string; count: number }[] } {
+  const lines: string[] = header ? [EXPORT_CSV_COLUMNS.map(csvCell).join(",")] : [];
+  const warnings: { licenseKey: string; code: string; count: number }[] = [];
+  for (const license of licenses) {
+    const devices = license.unlimitedHwidSlots === true ? [] : (license.hwidList ?? []);
+    const kept = devices.filter((hwid) => hwid !== "" && hwid === hwid.trim() && !/[;|]/.test(hwid));
+    if (kept.length < devices.length) {
+      warnings.push({ licenseKey: license.licenseKey, code: "device_id_not_carried", count: devices.length - kept.length });
+    }
+    if (!/^[A-Za-z0-9][A-Za-z0-9._-]{7,63}$/.test(license.licenseKey)) {
+      warnings.push({ licenseKey: license.licenseKey, code: "key_not_importable", count: 1 });
+    }
+    const variables = Object.keys(license.variables ?? {}).length > 0 ? JSON.stringify(license.variables) : "";
+    const cells = [
+      license.licenseKey,
+      license.status === "revoked" || license.status === "expired" ? license.status : "active",
+      license.email ?? "",
+      license.label ?? "",
+      kept.join(";"),
+      license.unlimitedHwidSlots === true ? "unlimited" : String(license.maxHwidSlots ?? ""),
+      variables,
+      license.expiresAt ?? "",
+      "",
+      license.createdAt ?? ""
+    ];
+    lines.push(EXPORT_CSV_COLUMNS.map((_column, index) => csvCell(cells[index] ?? "")).join(","));
+  }
+  return { csv: lines.length > 0 ? `${lines.join("\n")}\n` : "", warnings };
 }
 
 class HttpError extends Error {
@@ -151,6 +278,22 @@ export class FakeServer {
    * as it did before, or null for an API that predates the setting and sends no `clientAuth`.
    */
   newAppClientAuth: "secret" | "key" | null = "key";
+  /** Rows in one page of `GET /v1/export`. The API's is 500; a test sets a small one to cross pages. */
+  exportPageSize = 500;
+  /**
+   * The rows of an export section, in place of what the fake's own state gives
+   * (which is nothing for `auditLog` and the like). A name the export does
+   * not know is added to the index: a section a later API has.
+   */
+  readonly exportRows = new Map<string, unknown[]>();
+  /** Sections whose first page has no items and still a cursor. */
+  readonly exportEmptyFirstPage = new Set<string>();
+  /** A section whose cursor never ends: the same cursor on every page, or a new one each time. */
+  exportEndless: { section: string; cursor: "same" | "new" } | null = null;
+  /** False for an API from before the export: pairing refuses `export:account`, and /v1/export does not exist. */
+  exportKnown = true;
+  private exportThrottle = { after: 0, times: 0 };
+  private exportEndlessPages = 0;
 
   private server: Server | null = null;
   private faults: Fault[] = [];
@@ -288,6 +431,14 @@ export class FakeServer {
     return webhook;
   }
 
+  /**
+   * The export's own rate limit: after `after` more requests to /v1/export are
+   * answered, the next `times` get a 429 with `Retry-After: 60`.
+   */
+  rateLimitExport(times: number, after = 0): void {
+    this.exportThrottle = { after, times };
+  }
+
   /** The next matching request(s) get this answer instead of the real one. */
   fail(fault: Omit<Fault, "times"> & { times?: number }): void {
     this.faults.push({ ...fault, times: fault.times ?? 1 });
@@ -412,6 +563,144 @@ export class FakeServer {
     }
   }
 
+  /** The sections the index lists: the export's own, then any a test added by name. */
+  private exportSectionNames(): string[] {
+    return [...EXPORT_SECTIONS, ...[...this.exportRows.keys()].filter((name) => !EXPORT_SECTIONS.includes(name))];
+  }
+
+  /** Every row of a section, shaped as the export shapes it: no app secret, no webhook secret, no API key. */
+  private exportSection(section: string, appId: string | undefined): unknown[] {
+    const given = this.exportRows.get(section);
+    if (given) {
+      return given;
+    }
+    // Licenses are read app by app, in the order the apps were created.
+    const licenses = [...this.apps.keys()]
+      .filter((id) => appId === undefined || id === appId)
+      .flatMap((id) => [...this.licenses.values()].filter((license) => license.appId === id));
+    switch (section) {
+      case "account": {
+        const { email, creditBalance, autoRefillEnabled } = this.account;
+        return [{ email, creditBalance, autoRefillEnabled }];
+      }
+      case "apps":
+        return [...this.apps.values()].map(({ security: _s, logs: _l, webhooks: _w, deliveries: _d, ...app }) => app);
+      case "licenses":
+        return licenses;
+      case "offlineMachines":
+        return licenses.flatMap((license) =>
+          (this.offlineMachines.get(license.licenseKey) ?? []).map((machine) => ({
+            licenseKey: license.licenseKey,
+            appId: license.appId,
+            ...machine
+          }))
+        );
+      case "webhooks":
+        return [...this.apps.values()].flatMap((app) => app.webhooks.map(({ secret: _secret, ...webhook }) => webhook));
+      case "apiKeys":
+        return [...this.keys.values()].map((entry) => ({
+          prefix: entry.key.slice(0, 12),
+          name: entry.name,
+          client: entry.client,
+          scopes: entry.scopes,
+          createdAt: entry.createdAt,
+          expiresAt: entry.expiresAt,
+          revoked: entry.revoked
+        }));
+      default:
+        return [];
+    }
+  }
+
+  /**
+   * `GET /v1/export`: the index without a section, one page of a section with
+   * one, and with `format=csv` a page of one app's licenses as CSV text.
+   */
+  private exportRoute(key: FakeKey, query: URLSearchParams): unknown {
+    // By name: the wildcard does not open this route, and neither does holding every other scope.
+    if (!key.scopes.includes(EXPORT_SCOPE)) {
+      throw new HttpError(403, "insufficient_scope", "API key lacks required scope");
+    }
+    if (this.exportThrottle.times > 0) {
+      if (this.exportThrottle.after > 0) {
+        this.exportThrottle.after -= 1;
+      } else {
+        this.exportThrottle.times -= 1;
+        throw new HttpError(429, "rate_limited", "Export rate limit exceeded; retry in a minute", { "Retry-After": "60" });
+      }
+    }
+    const bad = (message: string): never => {
+      throw new HttpError(400, "bad_request", message);
+    };
+    const sections = this.exportSectionNames();
+    const section = query.get("section") || undefined;
+    const cursor = query.get("cursor") || undefined;
+    const appId = query.get("appId") || undefined;
+    const format = query.get("format") || "json";
+
+    if (section === undefined) {
+      if (cursor !== undefined || appId !== undefined || query.get("format")) {
+        bad("section: required with cursor, appId or format");
+      }
+      return {
+        format: EXPORT_FORMAT,
+        sections,
+        appSections: EXPORT_APP_SECTIONS,
+        notIncluded: EXPORT_NOT_INCLUDED,
+        csv: { section: "licenses", columns: EXPORT_CSV_COLUMNS }
+      };
+    }
+    if (!sections.includes(section)) {
+      bad(`section: one of ${sections.join(", ")}`);
+    }
+    if (format !== "json" && format !== "csv") {
+      bad("format: one of json, csv");
+    }
+    const csv = format === "csv";
+    if (csv && section !== "licenses") {
+      bad("format: csv is for section licenses");
+    }
+    if (csv && appId === undefined) {
+      bad("appId: required with format csv");
+    }
+    if (appId !== undefined && !EXPORT_APP_SECTIONS.includes(section)) {
+      bad(`appId: only with section ${EXPORT_APP_SECTIONS.join(" or ")}`);
+    }
+    if (appId !== undefined && !this.apps.has(appId)) {
+      bad("appId: not an app of this account");
+    }
+
+    // A cursor is this fake's own: where the next page starts, for which section, app and format.
+    const encode = (offset: number): string =>
+      Buffer.from(JSON.stringify({ s: section, a: appId ?? null, f: format, o: offset })).toString("base64url");
+    const page = (items: unknown[], next: string | null, first: boolean): unknown => {
+      if (!csv) {
+        return { section, items, cursor: next };
+      }
+      const file = licensesCsv(items as License[], first);
+      return { section, appId, columns: EXPORT_CSV_COLUMNS, csv: file.csv, rows: items.length, warnings: file.warnings, cursor: next };
+    };
+
+    if (this.exportEndless?.section === section) {
+      this.exportEndlessPages += 1;
+      return page([], this.exportEndless.cursor === "same" ? "endless" : `endless-${this.exportEndlessPages}`, cursor === undefined);
+    }
+    let offset = 0;
+    if (cursor !== undefined) {
+      const read = readExportCursor(cursor);
+      if (read === null || read.s !== section || read.a !== (appId ?? null) || read.f !== format) {
+        bad("cursor: not a cursor this export returned");
+      }
+      offset = read?.o ?? 0;
+    } else if (this.exportEmptyFirstPage.has(section)) {
+      // A page with nothing in it and more behind it, as a filtered read gives.
+      return page([], encode(0), true);
+    }
+    const rows = this.exportSection(section, appId);
+    const end = offset + Math.max(1, this.exportPageSize);
+    return page(rows.slice(offset, end), end < rows.length ? encode(end) : null, cursor === undefined);
+  }
+
   private app(appId: string): FakeApp {
     const app = this.apps.get(appId);
     if (!app) {
@@ -452,6 +741,14 @@ export class FakeServer {
       if (!Array.isArray(scopes) || scopes.length === 0 || typeof input.clientVersion !== "string") {
         bad();
       }
+      if (input.client === "cli") {
+        // A scope the client may not ask for is refused, and so is one this API does not know.
+        const requestable = [...CLI_PAIRING_SCOPES, ...(this.exportKnown ? CLI_OPT_IN_SCOPES : [])];
+        const refused = (scopes as unknown[]).filter((scope) => !requestable.includes(String(scope)));
+        if (refused.length > 0) {
+          bad(`scopes: cli may not ask for ${refused.join(", ")}`);
+        }
+      }
       const pairing: Pairing = {
         pairingId: randomUUID(),
         userCode: `${randomFrom(KEY_ALPHABET, 4)}-${randomFrom(KEY_ALPHABET, 4)}`,
@@ -491,7 +788,10 @@ export class FakeServer {
         return ok({ status: "denied" });
       }
       pairing.delivered = true;
-      const scopes = this.pairing.grant ?? pairing.scopes;
+      // The pair page shows an opt-in scope unticked, so it is granted only when the person ticks it.
+      const scopes =
+        this.pairing.grant ??
+        pairing.scopes.filter((scope) => !CLI_OPT_IN_SCOPES.includes(scope) || this.pairing.tickOptIn === true);
       const expiresAt = new Date(this.now().getTime() + this.pairing.days * 86_400_000).toISOString();
       const apiKey = this.addKey({ scopes, expiresAt, name: `CLI on ${pairing.deviceName}`, client: pairing.client });
       return ok({ status: "approved", apiKey, scopes, expiresAt });
@@ -558,6 +858,11 @@ export class FakeServer {
             }
           : {})
       });
+    }
+
+    // --- the account export ----------------------------------------------------------
+    if (root === "export" && parts.length === 1 && method === "GET" && this.exportKnown) {
+      return ok(this.exportRoute(key, query));
     }
 
     // --- apps ----------------------------------------------------------------------

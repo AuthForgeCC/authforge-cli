@@ -56,7 +56,7 @@ function globalFlagRows(): (readonly [string, string])[] {
 }
 
 const ROOT_SECTIONS: readonly (readonly [string, readonly string[]])[] = [
-  ["Account", ["login", "logout", "whoami", "status", "use"]],
+  ["Account", ["login", "logout", "whoami", "status", "use", "export"]],
   ["Manage", ["apps", "licenses", "logs", "webhooks", "security"]],
   ["More", ["api", "completion", "help"]]
 ];

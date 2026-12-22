@@ -9,6 +9,9 @@ import type {
   CreatedLicenses,
   CreateLicensesInput,
   DeliveryPage,
+  ExportCsvPage,
+  ExportIndex,
+  ExportPage,
   Glance,
   ImportResult,
   KeyInfo,
@@ -59,6 +62,22 @@ export class Api {
 
   glance(signal?: Signal): Promise<Glance> {
     return this.http.get("/v1/glance", { signal });
+  }
+
+  // --- the account export (needs export:account, which no other scope gives) --
+
+  exportIndex(signal?: Signal): Promise<ExportIndex> {
+    return this.http.get("/v1/export", { signal });
+  }
+
+  /** One page of a section. `appId` is accepted for the sections the index lists under `appSections`. */
+  exportPage(query: { section: string; cursor?: string; appId?: string }, signal?: Signal): Promise<ExportPage> {
+    return this.http.get("/v1/export", { query, signal });
+  }
+
+  /** One page of an app's licenses as the CSV text the license import reads back. */
+  exportLicensesCsv(query: { appId: string; cursor?: string }, signal?: Signal): Promise<ExportCsvPage> {
+    return this.http.get("/v1/export", { query: { section: "licenses", format: "csv", ...query }, signal });
   }
 
   // --- apps -----------------------------------------------------------------

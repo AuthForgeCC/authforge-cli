@@ -30,7 +30,10 @@ By default the key may read and write apps and licenses, read logs and read the 
 authforge login --scopes all                          # also pausing and deleting apps, and webhooks
 authforge login --scopes read                         # a key that can only look
 authforge login --scopes +admin:apps,+write:webhooks  # what you have now, plus two
+authforge login --scopes +export:account              # also the scope `authforge export` needs
 ```
+
+`export:account` is asked for only when you name it: `all` does not include it, and the pairing page shows it unticked. See [Export](#export).
 
 `authforge logout` revokes the key and removes it from the machine.
 
@@ -76,6 +79,7 @@ Each screen lists its own keys in the bottom line. Anything destructive asks fir
 | `login`, `logout`, `whoami` | Pair this device, sign out, show the key in use |
 | `status` | Credit balance and every app's last 24 hours |
 | `use <app>` | Set the app that commands work on when `--app` is not given |
+| `export` | Download everything the account holds as one JSON file, or one app's licenses as CSV. See [Export](#export) |
 | `apps list`, `show`, `create`, `delete` | Manage apps |
 | `apps pause`, `unpause`, `set` | Stop an app's validations; change its credit caps |
 | `apps kill-switch` | Switch an app off for its users, with a message for them, and back on |
@@ -98,6 +102,26 @@ Each screen lists its own keys in the bottom line. Anything destructive asks fir
 | `completion <shell>` | Shell completion for bash, zsh, fish and PowerShell |
 
 An app can be given by ID, by name, or by the start of either. `licenses revoke`, `activate`, `reset-hwid` and `delete` take several keys at once.
+
+## Export
+
+```sh
+authforge export                          # the whole account, as authforge-account-export-<date>.json
+authforge export --csv --app "My Game"    # one app's licenses, as a CSV that `licenses import` reads back
+```
+
+The JSON file is the one that "Download my data" in the dashboard saves: the account, its apps, every license with its buyer email and device IDs, the machines activated offline, webhooks, customer portal and store settings, the list of API keys, the affiliate record, credit transactions and the audit log. The file itself lists what an export leaves out, such as request logs. Secrets are never in it: no app secret, signing key, webhook secret, store key or API key.
+
+The CSV is of one app, because an import is into one app; its default name is `authforge-licenses-<app-id>-<date>.csv`. After writing it, the command names what a line could not carry: a device ID that contains `;` or `|` or a space at an edge, and a key the import would refuse.
+
+`--out <path>` chooses the file and `--out -` prints the export to stdout, with nothing else there; it is for a pipe or a redirect, and is refused when stdout is a terminal. `--section licenses,apps` writes only those sections of the JSON file. With `--json` the command prints one object that describes the result: the file, and the rows of each section or the CSV's rows and warnings.
+
+The command needs the `export:account` scope, which comes with nothing else: not with `authforge login`, not with `--scopes all`, not with a key that may do everything else. There are two ways to get it:
+
+- `authforge login --scopes +export:account`, then tick "Export all account data" on the pairing page, where it is shown unticked.
+- Create a key with "Export all account data" ticked on the dashboard's [API Keys page](https://app.authforge.cc/api-keys) and set `AUTHFORGE_API_KEY` to it.
+
+The file holds your buyers' emails and device IDs. It is created so that only your user can read it, it never replaces an existing file unless `--force` (or `--yes`) is given, and it appears under its name only when the export is complete. A large account takes many requests: when the API's rate limit is reached the command waits and goes on. Each export is recorded in your account's audit log. An AI agent should run this command only when you ask for an export: it is the whole account's buyer data.
 
 ## Scripts and CI
 
@@ -210,6 +234,7 @@ Write tools, only when the server is started with `--allow-writes` (add it after
 - **No secrets.** No tool returns an app secret, or a webhook's signing secret or address. The assistant never sees them. (`get_app` does return an app's public key: that one is meant to be built into your app and is not a secret.)
 - **A new app's credentials go to a file, not to the assistant.** `create_app` writes the app ID and the public key to a new file on your machine, as `AUTHFORGE_APP_ID` and `AUTHFORGE_PUBLIC_KEY` lines, and tells the assistant only where the file is. A new app does not require its app secret (its software validates with an SDK 3.1.0 or later and no secret), so the file holds none, and the result tells the assistant to put none into the app; the secret of such an app is for a server of your own, and you get one by rotating it in the dashboard. For an app that does require its secret, the file also holds an `AUTHFORGE_APP_SECRET` line. The assistant can name the place (say, `.env.authforge` in your project); otherwise the file goes to `app-credentials` in the CLI's own folder. An existing file is never overwritten. Keep the file out of version control. If it cannot be written, the result says so; for an app that requires its secret, it says how to get one in the dashboard instead: rotate it under the app's settings, Danger zone.
 - **One thing a call.** Every write tool changes one app or one license. There is no bulk tool, and nothing is deleted.
+- **No export.** No tool hands over the whole account. `authforge export` is a command for you to run, and a key that has the `export:account` scope gives the server no tool for it.
 - **No writes unless you say so.** Without `--allow-writes` no tool changes anything, whatever the key may do. With it, a key without a write scope still gets no write tool.
 - **Only what it names.** Each tool returns a fixed list of fields, not what the API answered.
 
@@ -240,6 +265,7 @@ authforge completion fish > ~/.config/fish/completions/authforge.fish
 Errors say what happened and what to do next. The common ones:
 
 - **"This key lacks write:licenses"**: the key was paired without that scope. `authforge login --scopes +write:licenses` pairs a new one that has it.
+- **"This key lacks the export:account scope"**: no sign-in has it unless it was asked for by name. `authforge login --scopes +export:account`, and tick "Export all account data" on the pairing page.
 - **"Your key expired"**: keys paired by `login` live 7, 30 or 90 days. Run `authforge login` again.
 - **Rate limited**: wait the time the message names, or pass `--wait`.
 - **Out of credits**: buy more at [app.authforge.cc/buy-credits](https://app.authforge.cc/buy-credits).

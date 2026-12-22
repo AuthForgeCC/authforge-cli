@@ -2,7 +2,7 @@
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { COMMANDS, GROUPS, registry } from "../src/commands/index.js";
-import { CLI_SCOPES } from "../src/auth/pairing.js";
+import { KNOWN_SCOPES } from "../src/auth/pairing.js";
 import { renderTable, renderTsv, type Column } from "../src/core/output.js";
 import { createStyle, detectColorLevel, detectUnicode, sanitize, sanitizeInline } from "../src/core/style.js";
 import { formatClock, formatLocalDateTime, parseDuration, parseSince, relativeTime } from "../src/core/time.js";
@@ -31,7 +31,7 @@ describe("the command table", () => {
   it("every command names scopes the pairing page can grant", () => {
     for (const command of COMMANDS) {
       for (const scope of command.scopes ?? []) {
-        expect(CLI_SCOPES, command.path.join(" ")).toContain(scope);
+        expect(KNOWN_SCOPES, command.path.join(" ")).toContain(scope);
       }
     }
   });

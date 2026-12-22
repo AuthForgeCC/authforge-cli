@@ -1,6 +1,9 @@
 import { ApiError, defaultSleep, type ApiClient } from "../api/client.js";
 
-/** Every scope the pairing page will let a CLI key hold. */
+/**
+ * The everyday scopes: what `--scopes all` asks for, what the scope checklists
+ * offer, and what "the scopes held now" means for `+scope` and `-scope`.
+ */
 export const CLI_SCOPES = [
   "read:apps",
   "write:apps",
@@ -13,7 +16,26 @@ export const CLI_SCOPES = [
   "write:webhooks"
 ] as const;
 
-export type Scope = (typeof CLI_SCOPES)[number];
+/** The scope `authforge export` needs. */
+export const EXPORT_SCOPE = "export:account";
+
+/**
+ * Scopes that are asked for only when the user names them: no word (`all`,
+ * `default`, `read`), no checklist and no earlier sign-in brings one along.
+ * The pairing page shows them unticked even then, and the wildcard scope does
+ * not cover them. `export:account` hands over every buyer email and device ID
+ * of the account, so nothing brings it along.
+ */
+export const OPT_IN_SCOPES = [EXPORT_SCOPE] as const;
+
+/** Every scope `--scopes` accepts by name, in the order they are listed everywhere. */
+export const KNOWN_SCOPES = [...CLI_SCOPES, ...OPT_IN_SCOPES] as const;
+
+export type Scope = (typeof KNOWN_SCOPES)[number];
+
+export function isOptInScope(scope: string): boolean {
+  return (OPT_IN_SCOPES as readonly string[]).includes(scope);
+}
 
 /** What `authforge login` asks for when told nothing else. */
 export const DEFAULT_SCOPES: readonly Scope[] = [
@@ -42,7 +64,9 @@ export const SCOPE_HELP: Record<Scope, string> = {
   "read:logs": "Read and follow the authentication log",
   "read:account": "See the account email and credit balance",
   "read:webhooks": "List webhooks and their deliveries",
-  "write:webhooks": "Create, change, test and replay webhooks"
+  "write:webhooks": "Create, change, test and replay webhooks",
+  "export:account":
+    "Download everything the account holds: every license, buyer email and device ID (authforge export)"
 };
 
 export interface PairingStart {
@@ -186,6 +210,10 @@ export async function waitForApproval(
  * Reads `--scopes`. Accepts a comma or space separated list, the words `all`,
  * `default` and `read`, and `+scope` / `-scope` to adjust `base` (the scopes
  * held now when signed in, otherwise the default set).
+ *
+ * An opt-in scope (`export:account`) is in the answer only when the input
+ * names it: `+export:account`, or in a list such as `all,export:account`. The
+ * words do not include it, and one that `base` holds is not carried over.
  */
 export function parseScopes(
   input: string,
@@ -198,9 +226,9 @@ export function parseScopes(
   if (tokens.length === 0) {
     return { error: "No scopes given." };
   }
-  const known = new Set<string>(CLI_SCOPES);
+  const known = new Set<string>(KNOWN_SCOPES);
   const relative = tokens.every((token) => token.startsWith("+") || token.startsWith("-"));
-  const selected = new Set<string>(relative ? base : []);
+  const selected = new Set<string>(relative ? base.filter((scope) => !isOptInScope(scope)) : []);
   for (const token of tokens) {
     if (token === "all") {
       CLI_SCOPES.forEach((scope) => selected.add(scope));
@@ -217,7 +245,7 @@ export function parseScopes(
     const remove = token.startsWith("-");
     const name = token.replace(/^[+-]/, "");
     if (!known.has(name)) {
-      return { error: `"${name}" is not a scope. The scopes are: ${CLI_SCOPES.join(", ")}.` };
+      return { error: `"${name}" is not a scope. The scopes are: ${KNOWN_SCOPES.join(", ")}.` };
     }
     if (!relative && (token.startsWith("+") || remove)) {
       return { error: "Either list the scopes, or adjust the current set with +scope and -scope; not both." };
@@ -232,5 +260,5 @@ export function parseScopes(
     return { error: "That leaves no scope at all." };
   }
   // In the canonical order, so the pair page and `whoami` list them alike.
-  return { scopes: CLI_SCOPES.filter((scope) => selected.has(scope)) };
+  return { scopes: KNOWN_SCOPES.filter((scope) => selected.has(scope)) };
 }

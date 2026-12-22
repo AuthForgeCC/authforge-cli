@@ -24,6 +24,7 @@ const misc = (name: keyof typeof import("./misc.js")) => async (): Promise<Handl
   (await import("./misc.js"))[name] as Handler;
 const mcp = (name: keyof typeof import("./mcp.js")) => async (): Promise<Handler> =>
   (await import("./mcp.js"))[name] as Handler;
+const exporting = (name: "exportAccount") => async (): Promise<Handler> => (await import("./export.js"))[name];
 
 const APP_ARG = { name: "app", summary: "App ID, name, or the start of either", optional: true } as const;
 const KEY_ARG = { name: "license-key", summary: "The license key" } as const;
@@ -84,7 +85,7 @@ export const COMMANDS: readonly Command[] = [
         type: "string",
         value: "list",
         summary:
-          "What to ask for: a comma-separated list, `all`, `read`, or changes to what you have now such as +admin:apps"
+          "What to ask for: a comma-separated list, `all`, `read`, or changes to what you have now such as +admin:apps. export:account is asked for only by name"
       },
       name: { type: "string", value: "name", summary: "How this device is named on the pairing page (default: the hostname)" },
       browser: { type: "boolean", negated: true, summary: "Do not open the browser; just print the link" }
@@ -93,7 +94,8 @@ export const COMMANDS: readonly Command[] = [
       ["authforge login"],
       ["authforge login --scopes all", "Everything the CLI can do, including pausing and deleting apps and webhooks"],
       ["authforge login --scopes read", "A key that can only look"],
-      ["authforge login --scopes +admin:apps,+write:webhooks", "What you have now, plus two scopes"]
+      ["authforge login --scopes +admin:apps,+write:webhooks", "What you have now, plus two scopes"],
+      ["authforge login --scopes +export:account", "Also ask for the scope `authforge export` needs; tick it on the pairing page"]
     ],
     load: account("login")
   },
@@ -122,6 +124,35 @@ export const COMMANDS: readonly Command[] = [
     scopes: ["read:apps"],
     examples: [['authforge use "My Game"'], ["authforge use", "Show the current default"], ["authforge use --clear"]],
     load: account("use")
+  },
+  {
+    path: ["export"],
+    summary: "Download everything the account holds as one JSON file, or one app's licenses as CSV",
+    description:
+      'Writes authforge-account-export-<date>.json to the current folder: the same file as "Download my data" in the dashboard. It holds the account, its apps, every license with its buyer email and device IDs, the machines activated offline, webhooks, customer portal and store settings, the list of API keys, the affiliate record, credit transactions and the audit log. The file itself says what an export leaves out (request logs, for one). Secrets are never in it: no app secret, signing key, webhook secret, store key or API key.\n\nWith --csv it writes one app\'s licenses as authforge-licenses-<app-id>-<date>.csv, in the format `authforge licenses import` reads back. An import is into one app, so a CSV is of one app. Afterwards it names what a line could not carry: a device ID that contains ; or | or a space at an edge, and a key the import would refuse.\n\nThe file is created so that only your user can read it, it never replaces an existing file unless --force is given, and it appears under its name only when the export is complete. A large account takes many requests: when the API\'s rate limit is reached the command waits and goes on. Each export is recorded in your account\'s audit log.\n\nThe export:account scope comes with nothing else: `authforge login` does not ask for it, `--scopes all` does not either, and a key that may do everything else does not have it. Pair a key that has it with `authforge login --scopes +export:account` and tick "Export all account data" on the pairing page, where it is shown unticked; or create a key with "Export all account data" ticked on the dashboard\'s API Keys page and set AUTHFORGE_API_KEY.',
+    flags: {
+      csv: { type: "boolean", summary: "One app's licenses as a CSV file that `licenses import` reads back" },
+      app: {
+        ...APP_FLAG.app,
+        summary: "With --csv: the app, by ID, name, or the start of either (default: set with `authforge use`)"
+      },
+      section: {
+        type: "string",
+        value: "name",
+        multiple: true,
+        summary: "Only this section of the JSON export, for example licenses; several with commas"
+      },
+      out: { type: "string", short: "o", value: "path", summary: "Where to write the file; `-` prints it to stdout, for a pipe or a redirect" },
+      force: { type: "boolean", summary: "Replace the file if it already exists (--yes does the same)" }
+    },
+    scopes: ["export:account"],
+    examples: [
+      ["authforge export", "The whole account, as authforge-account-export-<date>.json"],
+      ['authforge export --csv --app "My Game"', "One app's licenses, as a CSV that can be imported again"],
+      ["authforge export --section licenses --out licenses.json", "Only the licenses, of every app"],
+      ["authforge export --out - | jq '.licenses | length'", "To stdout, for another program"]
+    ],
+    load: exporting("exportAccount")
   },
 
   // --- apps ------------------------------------------------------------------

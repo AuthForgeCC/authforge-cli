@@ -9,11 +9,12 @@ import { FakeServer } from "./fake-server.js";
 
 /** May only look. */
 export const FAKE_READ_KEY = `af_live_${"read".repeat(10)}`;
-/** May do everything the CLI can ask for. */
+/** May do everything the CLI can ask for, the account export included. */
 export const FAKE_FULL_KEY = `af_live_${"full".repeat(10)}`;
 
 const READ = ["read:apps", "read:licenses", "read:logs", "read:account", "read:webhooks"];
-const ALL = [...READ, "write:apps", "admin:apps", "write:licenses", "write:webhooks"];
+// `export:account` by name, as a real key must hold it: `authforge export` can be tried against this program.
+const ALL = [...READ, "write:apps", "admin:apps", "write:licenses", "write:webhooks", "export:account"];
 const DAY = 86_400_000;
 const MINUTE = 60_000;
 
@@ -107,7 +108,7 @@ process.stdout.write(
     "Point the CLI or the MCP server at it with these environment variables:",
     `  AUTHFORGE_API_URL=${server.url}`,
     `  AUTHFORGE_API_KEY=${FAKE_READ_KEY}   (may only look)`,
-    `  AUTHFORGE_API_KEY=${FAKE_FULL_KEY}   (may also change things)`,
+    `  AUTHFORGE_API_KEY=${FAKE_FULL_KEY}   (may also change things, and export the account)`,
     "",
     "Each request is printed below.",
     ""

@@ -67,7 +67,7 @@ check("no arguments and no terminal prints help and exits", bare.status === 0 &&
 const completion = run(["completion", "bash"]);
 check("completion bash prints a script", completion.status === 0 && completion.stdout.includes("authforge"), completion.stderr);
 const paths = [
-  ["login"], ["logout"], ["whoami"], ["status"], ["use"],
+  ["login"], ["logout"], ["whoami"], ["status"], ["use"], ["export"],
   ["apps", "list"], ["apps", "create"], ["apps", "vars", "set"],
   ["licenses", "list"], ["licenses", "create"], ["licenses", "extend"], ["licenses", "import"], ["licenses", "import-lemon"], ["licenses", "offline", "mint"],
   ["logs", "tail"], ["logs", "search"],
