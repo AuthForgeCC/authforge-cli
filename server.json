@@ -3,7 +3,7 @@
   "name": "cc.authforge/mcp",
   "title": "AuthForge",
   "description": "Read and manage AuthForge apps, license keys and the authentication log. Read-only by default.",
-  "version": "2.4.0",
+  "version": "2.5.0",
   "websiteUrl": "https://docs.authforge.cc/mcp-server",
   "repository": {
     "url": "https://github.com/AuthForgeCC/authforge-cli",
@@ -21,7 +21,7 @@
       "registryType": "npm",
       "registryBaseUrl": "https://registry.npmjs.org",
       "identifier": "authforge",
-      "version": "2.4.0",
+      "version": "2.5.0",
       "runtimeHint": "npx",
       "transport": {
         "type": "stdio"
