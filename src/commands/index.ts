@@ -35,6 +35,7 @@ const STRING_FLAG: Readonly<Record<string, FlagDef>> = {
   string: { type: "boolean", summary: "Store every value as text, even if it looks like a number or true/false" }
 };
 
+/** The events the API accepts, in its order (developer-api/routes/webhooks.ts in the platform). */
 export const WEBHOOK_EVENTS = [
   "license.validated",
   "license.revoked",
@@ -44,7 +45,10 @@ export const WEBHOOK_EVENTS = [
   "license.hwid_reset",
   "license.created",
   "license.deleted",
-  "license.offline_file_minted"
+  "license.offline_file_minted",
+  "license.updates_ended",
+  "app.kill_switch_on",
+  "app.kill_switch_off"
 ] as const;
 
 const SECURITY_ARGS = [

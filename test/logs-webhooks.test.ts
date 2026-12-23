@@ -171,6 +171,14 @@ describe("webhooks", () => {
     expect(JSON.stringify(listed.json())).not.toMatch(/[0-9a-f]{64}/);
   });
 
+  it("--all-events sends every event the API knows, the kill switch and ended updates included", async () => {
+    const out = (await cli(["webhooks", "create", "https://example.com/hook", "--all-events", "-a", app.appId, "--json"])).json();
+    expect(out.events).toHaveLength(12);
+    expect(out.events).toEqual(expect.arrayContaining(["license.updates_ended", "app.kill_switch_on", "app.kill_switch_off"]));
+    const one = await cli(["webhooks", "create", "https://example.com/hook2", "--event", "app.kill_switch_on", "-a", app.appId]);
+    expect(one.code).toBe(0);
+  });
+
   it("create --json leaves out the internal account ID", async () => {
     const out = (await cli(["webhooks", "create", "https://example.com/hook", "--event", "license.created", "-a", app.appId, "--json"])).json();
     expect(out.secret).toMatch(/^[0-9a-f]{64}$/);
