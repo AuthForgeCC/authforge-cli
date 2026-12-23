@@ -1,7 +1,7 @@
 {
   "name": "authforge",
   "displayName": "AuthForge",
-  "version": "2.5.0",
+  "version": "2.5.1",
   "description": "Look at your AuthForge apps, license keys, authentication log, webhooks and credit balance from Claude, through the authforge MCP server. Read-only.",
   "author": {
     "name": "AuthForge",

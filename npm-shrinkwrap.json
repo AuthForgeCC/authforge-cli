@@ -1,12 +1,12 @@
 {
   "name": "authforge",
-  "version": "2.5.0",
+  "version": "2.5.1",
   "lockfileVersion": 3,
   "requires": true,
   "packages": {
     "": {
       "name": "authforge",
-      "version": "2.5.0",
+      "version": "2.5.1",
       "license": "MIT",
       "bin": {
         "authforge": "dist/cli.js"
